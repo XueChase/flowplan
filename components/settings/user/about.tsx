@@ -1,22 +1,14 @@
 "use client";
-// Settings → Über Flowplan: the running version, the licence (AGPL-3.0) with
-// the source of what runs here, links to website, docs, community and bug
-// reports, and one quiet way to support Flowplan. What may be shown is
-// decided on the server (lib/about.ts): FLOWPLAN_SOURCE_URL, and no sponsor
-// link with FLOWPLAN_HIDE_SPONSOR or inside the mobile apps.
 import { formatDateTime } from "@/lib/clock";
-import { useSyncExternalStore, type ReactNode } from "react";
-import { ArrowCircleUp, ArrowSquareOut, Gift, Heart } from "@phosphor-icons/react";
+import { type ReactNode } from "react";
+import { ArrowCircleUp, ArrowSquareOut, Gift } from "@phosphor-icons/react";
 import { openWhatsNew } from "@/lib/update-notes-client";
-import { DISCORD_URL, ISSUES_URL, LICENSE_URL, SPONSOR_URL, hideSponsorInPage } from "@/lib/about";
+import { GITHUB_URL, LICENSE_URL } from "@/lib/about";
 import { LOCALE_TAG } from "@/lib/locale-tag";
-import { useLocale, useT } from "../../i18n";
-import { docsLanguage } from "@/lib/i18n";
+import { useT } from "../../i18n";
 import { SettingGroup, SettingRow, StatusBadge } from "../../settings-ui";
 import { useUserSettings } from "../user-context";
 import { DiagnosticsCopy } from "../diagnostics-copy";
-
-const noSubscribe = () => () => {};
 
 function External({ href, children, label }: { href: string; children: ReactNode; label?: string }) {
   const t = useT();
@@ -33,14 +25,9 @@ const shortUrl = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/,
 
 export default function AboutSection() {
   const t = useT();
-  const locale = useLocale();
   const { boot } = useUserSettings();
   const about = boot.instance?.about;
-  // The mobile apps' bridge, for an app whose user agent the server missed.
-  const inApp = useSyncExternalStore(noSubscribe, () => hideSponsorInPage(), () => false);
-  const docsUrl = `https://docs.flowplan.org/${docsLanguage(locale)}`;
-  const sponsor = !!about?.sponsor && !inApp;
-  const source = about?.sourceUrl || "https://github.com/yannicschuller/flowplan";
+  const source = about?.sourceUrl || GITHUB_URL;
   const channel = about?.channel === "beta" ? t("Beta", "Beta") : about?.channel === "release" ? t("Release", "Release") : "";
   return (
     <>
@@ -50,7 +37,7 @@ export default function AboutSection() {
           description={about?.builtAt ? t(`Gebaut am ${formatDateTime(new Date(about.builtAt), LOCALE_TAG)}`, `Built on ${formatDateTime(new Date(about.builtAt), LOCALE_TAG)}`) : undefined}
         >
           <span className="about-version">
-            <strong>{about?.version ? `Flowplan ${about.version}` : t("Version unbekannt", "Version unknown")}</strong>
+            <strong>{about?.version ? `Aboard ${about.version}` : t("Version unbekannt", "Version unknown")}</strong>
             {channel && (
               <StatusBadge tone={about?.channel === "beta" ? "warn" : "ok"} title={about?.channel === "beta" ? t("Vorabversion (Docker-Tag :beta)", "Pre-release (Docker tag :beta)") : t("Veröffentlichte Version", "Published release")}>
                 {channel}
@@ -86,7 +73,7 @@ export default function AboutSection() {
       <SettingGroup id="licence" title={t("Lizenz & Quellcode", "Licence & source code")}>
         <SettingRow
           // A non-breaking hyphen: "AGPL-3.0" stays on one line on phones.
-          label={t("Flowplan ist freie Software unter der GNU AGPL‑3.0", "Flowplan is free software under the GNU AGPL‑3.0")}
+          label={t("Aboard basiert auf Flowplan und steht unter der GNU AGPL‑3.0", "Aboard is based on Flowplan and licensed under the GNU AGPL‑3.0")}
           description={t(
             "Du darfst Flowplan nutzen, verändern und weitergeben. Wer eine veränderte Fassung für andere betreibt, stellt ihnen deren Quellcode bereit.",
             "You may use, change and share Flowplan. Whoever runs a changed version for others offers them its source code.",
@@ -107,48 +94,6 @@ export default function AboutSection() {
         </SettingRow>
         <p className="about-copyright">{t("© Yannic Schuller und Mitwirkende", "© Yannic Schuller and contributors")}</p>
       </SettingGroup>
-      <SettingGroup id="links" title={t("Links", "Links")}>
-        <SettingRow label={t("Website", "Website")} description={t("Was Flowplan ist und kann.", "What Flowplan is and does.")}>
-          <External href="https://flowplan.org" label={t("Website", "Website")}>
-            flowplan.org
-          </External>
-        </SettingRow>
-        <SettingRow label={t("Dokumentation", "Documentation")} description={t("Anleitungen für jede Funktion.", "Guides for every feature.")}>
-          <External href={docsUrl} label={t("Dokumentation", "Documentation")}>
-            docs.flowplan.org
-          </External>
-        </SettingRow>
-        <SettingRow label={t("Community", "Community")} description={t("Fragen stellen und Ideen teilen auf Discord.", "Ask questions and share ideas on Discord.")}>
-          <External href={DISCORD_URL} label="Discord">
-            Discord
-          </External>
-        </SettingRow>
-        <SettingRow
-          anchor="bug"
-          label={t("Fehler melden", "Report a bug")}
-          description={t("Auf GitHub – füg am besten die Zeile von „Für Bug-Report kopieren“ oben ein.", "On GitHub – ideally with the line from “Copy for bug report” above.")}
-        >
-          <External href={ISSUES_URL} label={t("Fehler melden", "Report a bug")}>
-            {t("GitHub Issues", "GitHub issues")}
-          </External>
-        </SettingRow>
-      </SettingGroup>
-      {sponsor && (
-        <SettingGroup id="support" title={t("Flowplan unterstützen ♥", "Support Flowplan ♥")}>
-          <SettingRow
-            label={t("Danke, dass du Flowplan nutzt!", "Thank you for using Flowplan!")}
-            description={t(
-              "Flowplan entsteht in freier Zeit und bleibt frei. Wenn es dir hilft, freut sich die Weiterentwicklung über einen Beitrag.",
-              "Flowplan is made in spare time and stays free. If it helps you, a contribution keeps its development going.",
-            )}
-          >
-            <a className="button about-sponsor" href={SPONSOR_URL} target="_blank" rel="noopener">
-              <Heart size={16} weight="fill" aria-hidden />
-              {t("GitHub Sponsors", "GitHub Sponsors")}
-            </a>
-          </SettingRow>
-        </SettingGroup>
-      )}
     </>
   );
 }

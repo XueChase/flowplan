@@ -223,7 +223,7 @@ export function TwoFactorSettings({
               }}
             >
               {enforced
-                ? t("Weiter zu Flowplan", "Continue to Flowplan")
+                ? t("Weiter zu Aboard", "Continue to Aboard")
                 : t("Gespeichert", "Saved")}
             </button>
           </div>
@@ -380,8 +380,8 @@ export function TwoFactorSettings({
                   "Two-factor sign-in is required on this instance.",
                 )
               : t(
-                  "Nach dem Passwort fragt Flowplan nach einem Code aus einer Authenticator-App. Wer sich mit einem Passkey anmeldet, braucht keinen Code.",
-                  "After the password, Flowplan asks for a code from an authenticator app. Signing in with a passkey needs no code.",
+                  "Nach dem Passwort fragt Aboard nach einem Code aus einer Authenticator-App. Wer sich mit einem Passkey anmeldet, braucht keinen Code.",
+                  "After the password, Aboard asks for a code from an authenticator app. Signing in with a passkey needs no code.",
                 )}
           </p>
           <button

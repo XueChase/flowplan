@@ -90,7 +90,7 @@ export default function AppPasskeyAdd({
   return (
     <AuthScreen {...frame} screen="passkey-add" title={heading}>
       {returnTo === false ? (
-        <p className="auth-screen-text">{t("Schließe dieses Fenster und tippe in der Flowplan-App noch einmal auf „Passkey hinzufügen“.", "Close this window and tap “Add a passkey” in the Flowplan app again.")}</p>
+        <p className="auth-screen-text">{t("Schließe dieses Fenster und tippe in der Aboard-App noch einmal auf „Passkey hinzufügen“.", "Close this window and tap “Add a passkey” in the Aboard app again.")}</p>
       ) : !account ? (
         <>
           <p className="auth-screen-text">{t("Der Link gilt fünf Minuten und nur einmal. Tippe in der App noch einmal auf „Passkey hinzufügen“.", "The link is valid for five minutes and only once. Tap “Add a passkey” in the app again.")}</p>
@@ -101,7 +101,7 @@ export default function AppPasskeyAdd({
           <p role="status" className="auth-screen-text">
             {returnTo
               ? t("Du kannst dich jetzt in der App mit diesem Passkey anmelden.", "You can now sign in to the app with this passkey.")
-              : t("Du kannst dieses Fenster schließen: Die Flowplan-App zeigt den neuen Passkey, und du meldest dich damit an – auch hier im Browser.", "You can close this window: the Flowplan app shows the new passkey, and you sign in with it – here in the browser too.")}
+              : t("Du kannst dieses Fenster schließen: Die Aboard-App zeigt den neuen Passkey, und du meldest dich damit an – auch hier im Browser.", "You can close this window: the Aboard app shows the new passkey, and you sign in with it – here in the browser too.")}
           </p>
           {backLink("added")}
         </>

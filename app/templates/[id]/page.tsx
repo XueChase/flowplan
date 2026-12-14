@@ -28,8 +28,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
       return { robots: { index: false, follow: false } };
     }
   return {
-    title: `${name} · ${t("Vorlage", "Template")} · Flowplan`,
-    description: description || t(`Vorlage „${name}“ für Flowplan – ansehen und übernehmen.`, `Template “${name}” for Flowplan – view it and take it over.`),
+    title: `${name} · ${t("Vorlage", "Template")} · Aboard`,
+    description: description || t(`Vorlage „${name}“ für Aboard – ansehen und übernehmen.`, `Template “${name}” for Aboard – view it and take it over.`),
     alternates: { canonical: `/templates/${id}` },
     robots: { index: true, follow: true },
   };

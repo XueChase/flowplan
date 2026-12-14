@@ -284,7 +284,7 @@ async function noteExistingAccount(email: string, locale: Locale) {
     subject: t("Du hast schon ein Konto", "You already have an account"),
     title: t("Du hast schon ein Konto", "You already have an account"),
     lines: [
-      t("Jemand wollte mit dieser E-Mail-Adresse ein neues Flowplan-Konto anlegen. Es gibt schon eines – melde dich einfach an.", "Someone tried to create a new Flowplan account with this e-mail address. There already is one – just sign in."),
+      t("Jemand wollte mit dieser E-Mail-Adresse ein neues Aboard-Konto anlegen. Es gibt schon eines – melde dich einfach an.", "Someone tried to create a new Aboard account with this e-mail address. There already is one – just sign in."),
       t("Passwort vergessen? Auf der Anmeldeseite kannst du es zurücksetzen. Warst du das nicht, kannst du diese E-Mail ignorieren.", "Forgot your password? You can reset it on the sign-in page. If this wasn't you, you can ignore this e-mail."),
     ],
     label: t("Anmelden", "Sign in"),
@@ -586,7 +586,7 @@ async function sendVerification(user: User, locale: Locale) {
     subject: t("E-Mail-Adresse bestätigen", "Confirm your e-mail address"),
     title: t("Bitte bestätige deine E-Mail-Adresse", "Please confirm your e-mail address"),
     lines: [
-      t(`Hallo ${user.name}, mit diesem Link bestätigst du deine Adresse für Flowplan.`, `Hello ${user.name}, this link confirms your address for Flowplan.`),
+      t(`Hallo ${user.name}, mit diesem Link bestätigst du deine Adresse für Aboard.`, `Hello ${user.name}, this link confirms your address for Aboard.`),
       t("Danach erscheinen auch Arbeitsbereiche, zu denen du eingeladen wurdest.", "Afterwards, workspaces you were invited to appear as well."),
     ],
     label: t("Adresse bestätigen", "Confirm address"),
@@ -674,7 +674,7 @@ export async function requestPasswordReset(input: unknown, locale: Locale, addre
       subject: t("Passwort zurücksetzen", "Reset your password"),
       title: t("Neues Passwort festlegen", "Set a new password"),
       lines: [
-        t("Mit diesem Link legst du ein neues Passwort für Flowplan fest. Er gilt zwei Stunden.", "This link lets you set a new password for Flowplan. It is valid for two hours."),
+        t("Mit diesem Link legst du ein neues Passwort für Aboard fest. Er gilt zwei Stunden.", "This link lets you set a new password for Aboard. It is valid for two hours."),
         t("Hast du das nicht angefordert, kannst du diese E-Mail ignorieren.", "If you did not ask for this, you can ignore this e-mail."),
       ],
       label: t("Passwort festlegen", "Set password"),
@@ -766,7 +766,7 @@ export async function passkeyRegistrationOptions(user: User, locale: Locale) {
   const t = tr(locale);
   if (!(await accountOf(user.id))) throw new HttpError(400, t("Passkeys gibt es für Konten mit E-Mail und Passwort; SSO-Konten melden sich beim Anbieter an.", "Passkeys are for accounts with e-mail and password; SSO accounts sign in with their provider."));
   const options = await generateRegistrationOptions({
-    rpName: (await instanceSettings()).name || "Flowplan",
+    rpName: (await instanceSettings()).name || "Aboard",
     rpID: rp().id,
     userName: user.email,
     userDisplayName: user.name,

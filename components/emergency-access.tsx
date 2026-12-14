@@ -262,8 +262,8 @@ export function EmergencyAccessSettings({ userId, onError }: { userId: string; o
         {confirm && (
           <p>
             {t(
-              `${confirm.holder.name} wird sofort benachrichtigt – in Flowplan, per E-Mail, Push und Chat-App – und erneut vor Ablauf der Wartezeit. Lehnt ${confirm.holder.name} nicht innerhalb von ${confirm.waitDays} Tagen ab, kannst du ihre bzw. seine privaten Bereiche lesen und exportieren. Alles, was du dabei tust, wird protokolliert.`,
-              `${confirm.holder.name} is told right away – in Flowplan, by e-mail, push and chat app – and again before the waiting period ends. Unless ${confirm.holder.name} denies within ${confirm.waitDays} days, you can read and export their private spaces. Everything you do there is logged.`,
+              `${confirm.holder.name} wird sofort benachrichtigt – in Aboard, per E-Mail, Push und Chat-App – und erneut vor Ablauf der Wartezeit. Lehnt ${confirm.holder.name} nicht innerhalb von ${confirm.waitDays} Tagen ab, kannst du ihre bzw. seine privaten Bereiche lesen und exportieren. Alles, was du dabei tust, wird protokolliert.`,
+              `${confirm.holder.name} is told right away – in Aboard, by e-mail, push and chat app – and again before the waiting period ends. Unless ${confirm.holder.name} denies within ${confirm.waitDays} days, you can read and export their private spaces. Everything you do there is logged.`,
             )}
           </p>
         )}

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { legalLinks } from "@/lib/legal-links";
-import { sourceUrl } from "@/lib/about";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { clientAddress } from "@/lib/client-address";
@@ -31,7 +30,6 @@ export default async function RegisterPage({ searchParams }: { searchParams: Pro
       {...options}
       mode={options.signupOpen ? "register" : "signin"}
       instanceName={(await instanceSettings()).name}
-      sourceUrl={sourceUrl()}
     />
   );
 }

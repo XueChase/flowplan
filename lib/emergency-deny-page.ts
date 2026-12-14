@@ -30,10 +30,10 @@ function gone(locale: Locale = "de") {
     t("Link nicht mehr gültig", "Link no longer valid"),
     `<p>${escape(
       t(
-        "Diese Anfrage auf Notfallzugriff ist schon beendet (abgelehnt, zurückgezogen oder durch eine neue ersetzt). Den aktuellen Stand siehst du in Flowplan unter Einstellungen → Konto & Sicherheit → Notfallzugriff.",
-        "This emergency access request has already ended (denied, withdrawn or replaced by a new one). See where things stand in Flowplan under Settings → Account & security → Emergency access.",
+        "Diese Anfrage auf Notfallzugriff ist schon beendet (abgelehnt, zurückgezogen oder durch eine neue ersetzt). Den aktuellen Stand siehst du in Aboard unter Einstellungen → Konto & Sicherheit → Notfallzugriff.",
+        "This emergency access request has already ended (denied, withdrawn or replaced by a new one). See where things stand in Aboard under Settings → Account & security → Emergency access.",
       ),
-    )}</p><p><a href="${escape(mailAppUrl())}/#settings/account/emergency">${escape(t("Flowplan öffnen", "Open Flowplan"))}</a></p>`,
+    )}</p><p><a href="${escape(mailAppUrl())}/#settings/account/emergency">${escape(t("Aboard öffnen", "Open Aboard"))}</a></p>`,
     410,
   );
 }
@@ -68,9 +68,9 @@ export async function emergencyDenied(token: string) {
     result.ended === "access" ? t("Notfallzugriff beendet", "Emergency access ended") : t("Anfrage abgelehnt", "Request denied"),
     `<p>${escape(
       t(
-        "Erledigt. Deine Vertrauensperson wurde benachrichtigt. Wenn du die Anfrage nicht erwartet hast, sprich mit ihr – und prüfe in Flowplan unter Einstellungen → Konto & Sicherheit, wer deine Vertrauenspersonen sind.",
-        "Done. Your trusted contact has been told. If you did not expect the request, talk to them – and check who your trusted contacts are in Flowplan under Settings → Account & security.",
+        "Erledigt. Deine Vertrauensperson wurde benachrichtigt. Wenn du die Anfrage nicht erwartet hast, sprich mit ihr – und prüfe in Aboard unter Einstellungen → Konto & Sicherheit, wer deine Vertrauenspersonen sind.",
+        "Done. Your trusted contact has been told. If you did not expect the request, talk to them – and check who your trusted contacts are in Aboard under Settings → Account & security.",
       ),
-    )}</p><p><a href="${escape(mailAppUrl())}/#settings/account/emergency">${escape(t("Flowplan öffnen", "Open Flowplan"))}</a></p>`,
+    )}</p><p><a href="${escape(mailAppUrl())}/#settings/account/emergency">${escape(t("Aboard öffnen", "Open Aboard"))}</a></p>`,
   );
 }

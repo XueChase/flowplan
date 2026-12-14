@@ -124,7 +124,7 @@ const linkUrl = (token: string, keep = false) => `${appUrl().replace(/\/$/, "")}
 async function sendReactivation(userId: string, user: { name: string; email: string }) {
   const locale = await userLocale(userId);
   const de = locale === "de";
-  const instance = (await instanceSettings()).name || "Flowplan";
+  const instance = (await instanceSettings()).name || "Aboard";
   const url = linkUrl(await newToken(userId, "reactivate", Date.now() + REACTIVATION_HOURS * HOUR));
   const subject = de ? `Dein Konto bei ${instance} wieder aktivieren` : `Reactivate your ${instance} account`;
   const title = de ? "Konto wieder aktivieren" : "Reactivate your account";
@@ -134,8 +134,8 @@ async function sendReactivation(userId: string, user: { name: string; email: str
       ? `dein Konto bei ${instance} ruht, weil du dich länger nicht angemeldet hast. Gerade hat sich jemand mit deinen Zugangsdaten angemeldet. Mit dem Link unten ist es sofort wieder aktiv – danach meldest du dich wie gewohnt an. Der Link gilt ${REACTIVATION_HOURS} Stunden.`
       : `your ${instance} account is dormant because you have not signed in for a while. Someone just signed in with your credentials. The link below makes it active again right away – then you sign in as usual. The link is valid for ${REACTIVATION_HOURS} hours.`,
     de
-      ? "Warst du das nicht, öffne den Link nicht – dein Konto ruht dann weiter. Jemand kennt aber deine Zugangsdaten: Ändere dein Passwort, sobald du Flowplan wieder nutzt."
-      : "If this wasn't you, don't open the link – your account stays dormant. But someone knows your credentials: change your password as soon as you use Flowplan again.",
+      ? "Warst du das nicht, öffne den Link nicht – dein Konto ruht dann weiter. Jemand kennt aber deine Zugangsdaten: Ändere dein Passwort, sobald du Aboard wieder nutzt."
+      : "If this wasn't you, don't open the link – your account stays dormant. But someone knows your credentials: change your password as soon as you use Aboard again.",
   ];
   const action = { label: de ? "Konto reaktivieren" : "Reactivate account", url };
   await queueMail(user.email, subject, `${lines.join("\n\n")}\n\n${action.label}: ${url}\n`, await mailLayout(title, lines.map(mailEscape), action, locale));

@@ -143,7 +143,7 @@ test("warnings 7, 3 and 1 day before, once each, with an “Ich bin da” link; 
     const mails = await mailsTo(to);
     assert.equal(mails.length, 1, to);
     const [m] = mails;
-    assert.equal(m.from_name, `${alice.name} via Flowplan (flowplan.example.test)`);
+    assert.equal(m.from_name, `${alice.name} via Aboard (flowplan.example.test)`);
     assert.equal(m.subject, `Eine Nachricht von ${alice.name}`);
     assert.ok(m.text.startsWith(NOTE));
     assert.match(m.text, /90 Tage lang nicht genutzt/);
@@ -169,7 +169,7 @@ test("warnings 7, 3 and 1 day before, once each, with an “Ich bin da” link; 
   } finally {
     setMailSender(undefined);
   }
-  assert.deepEqual(sent.find((m) => m.to === "kim@family.example")!.from, { name: `${alice.name} via Flowplan (flowplan.example.test)`, address: "noreply@flowplan.example.test" });
+  assert.deepEqual(sent.find((m) => m.to === "kim@family.example")!.from, { name: `${alice.name} via Aboard (flowplan.example.test)`, address: "noreply@flowplan.example.test" });
   await securityWritesSettled();
   const fired = await one<{ severity: string; actor_id: string }>("SELECT severity,actor_id FROM security_events WHERE kind='deadman.fired' AND detail LIKE ?", `${switchId}%`);
   assert.equal(fired?.severity, "warn");
@@ -441,7 +441,7 @@ test("the preview renders the e-mail without sending anything", async () => {
   const wid = await createWorkspace(alice.id, "Zuhause");
   const before = Number((await one<{ n: number }>("SELECT COUNT(*) n FROM mail_queue"))!.n);
   const preview = (await act(alice, { action: "deadman.preview", workspaceId: wid, periodDays: 60, note: NOTE, recipients: ["kim@family.example"] })) as unknown as import("../lib/dead-man-kinds").DeadmanPreview;
-  assert.equal(preview.from, `${alice.name} via Flowplan (flowplan.example.test)`);
+  assert.equal(preview.from, `${alice.name} via Aboard (flowplan.example.test)`);
   assert.deepEqual(preview.to, ["kim@family.example"]);
   assert.equal(preview.subject, `Eine Nachricht von ${alice.name}`);
   assert.ok(preview.text.startsWith(NOTE));

@@ -7,7 +7,7 @@ import { authFrame } from "@/lib/auth-frame";
 export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
   return {
-    title: (await serverT())("Konto verbinden · Flowplan", "Connect account · Flowplan"),
+    title: (await serverT())("Konto verbinden · Aboard", "Connect account · Aboard"),
     referrer: "no-referrer",
   };
 }

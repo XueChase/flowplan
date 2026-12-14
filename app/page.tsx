@@ -17,7 +17,6 @@ import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { WORKSPACE_COOKIE, lastWorkspace } from "@/lib/last-workspace";
 import { LAYOUT_COOKIE, parseLayout } from "@/lib/layout-cookie";
-import { sourceUrl } from "@/lib/about";
 import { maintenanceNotice } from "@/lib/admin-ops";
 import { instanceSettings } from "@/lib/instance-settings";
 import { authFrame } from "@/lib/auth-frame";
@@ -49,7 +48,6 @@ export default async function Home({
           error={(await searchParams).authError}
           notice={(await searchParams).confirmed ? "confirmed" : undefined}
           instanceName={(await instanceSettings()).name}
-          sourceUrl={sourceUrl()}
         />
       </>
     );

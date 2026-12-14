@@ -14,7 +14,7 @@ import { GITHUB_URL, LICENSE_URL } from "@/lib/about";
 import { serverMessage } from "@/lib/server-message";
 
 // The footer of the sign-in and the other pages before it.
-export function AuthFooter({ legal, sourceUrl = GITHUB_URL }: { legal?: LegalLinks; sourceUrl?: string }) {
+export function AuthFooter({ legal, sourceUrl = GITHUB_URL, showSource = true }: { legal?: LegalLinks; sourceUrl?: string; showSource?: boolean }) {
   const t = useT();
   // Every render, whether or not there are legal links (#742).
   const locale = useLocale();
@@ -23,14 +23,14 @@ export function AuthFooter({ legal, sourceUrl = GITHUB_URL }: { legal?: LegalLin
       <div className="login-footer-links">
         {legal && <LegalFooter links={legal} locale={locale} />}
         {/* AGPL-3.0: the licence and the source of what runs here. */}
-        <nav className="legal-footer" aria-label={t("Lizenz und Quellcode", "Licence and source code")}>
+        {showSource && <nav className="legal-footer" aria-label={t("Lizenz und Quellcode", "Licence and source code")}>
           <a href={LICENSE_URL} rel="noopener license">
             AGPL-3.0
           </a>
           <a href={sourceUrl} rel="noopener">
             {t("Quellcode", "Source code")}
           </a>
-        </nav>
+        </nav>}
         <LanguageSwitch className="language-switch" />
       </div>
     </footer>

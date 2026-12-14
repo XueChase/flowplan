@@ -8,7 +8,7 @@ import { authFrame } from "@/lib/auth-frame";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: (await serverT())("Demo · Flowplan", "Demo · Flowplan") };
+  return { title: (await serverT())("Demo · Aboard", "Demo · Aboard") };
 }
 // Starts a demo account (administration → public demo); the account is
 // created by a request from this page.

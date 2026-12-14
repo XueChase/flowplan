@@ -97,7 +97,7 @@ export const instanceSettingsSchema = z.object({
   appDays: z.number().int().min(1).max(365).nullable().default(null),
   // "Neuigkeiten nach Updates" that new accounts start with (#223,
   // lib/update-notes-pref.ts); existing accounts keep theirs.
-  updateNotesDefault: updateNotesLevelSchema.default("all"),
+  updateNotesDefault: updateNotesLevelSchema.default("never"),
   // The settings level of accounts without one of their own (#294,
   // lib/settings-level.ts): new accounts and those an administrator set to
   // "Instanz-Standard". Accounts from before #294 got "expert" once.
@@ -164,7 +164,7 @@ export const instanceSettingsSchema = z.object({
   // service when there is one, lib/calls/transcription.ts).
   callRecordingDays: z.number().int().min(0).max(3650).default(30),
   callTranscription: z.enum(["off", "local", "external"]).nullable().default(null),
-  feedback: z.enum(["github", "form", "off"]).default("github"),
+  feedback: z.enum(["github", "form", "off"]).default("off"),
   feedbackForm: z
     .object({ pageId: z.string().uuid(), viewId: z.string().regex(/^[\w-]{1,64}$/) })
     .strict()
@@ -203,7 +203,7 @@ const defaults: InstanceSettings = {
   rememberDays: null,
   appSessions: null,
   appDays: null,
-  updateNotesDefault: "all",
+  updateNotesDefault: "never",
   settingsLevelDefault: "normal",
   emergencyAccess: true,
   deadManSwitch: true,
@@ -219,7 +219,7 @@ const defaults: InstanceSettings = {
   contentReportsContact: "",
   publicMinAgeDays: 0,
   publicDailyLimit: 0,
-  feedback: "github",
+  feedback: "off",
   feedbackForm: null,
   callRecordingDays: 30,
   callTranscription: null,

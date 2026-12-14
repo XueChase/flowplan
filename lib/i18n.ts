@@ -112,5 +112,14 @@ export const englishText = (en: string) => {
 
 export const translate = (locale: Locale) => {
   const lang = textLocale(locale);
-  return (de: string, en: string) => (lang === "de" ? de : englishText(lang === "en" ? en : translateCatalog(lang, en)));
+  return (de: string, en: string) => {
+    if (lang === "de") return de;
+    if (lang === "en") return englishText(en);
+    const translated = translateCatalog(lang, en);
+    if (translated !== en || !/\bAboard\b/.test(en)) return englishText(translated);
+    // Reuse existing translations for copy that only changed its product name.
+    const upstream = en.replace(/\bAboard\b/g, "Flowplan");
+    const localized = translateCatalog(lang, upstream);
+    return localized === upstream ? englishText(en) : englishText(localized.replace(/\bFlowplan\b/g, "Aboard"));
+  };
 };

@@ -71,8 +71,8 @@ export default function LinkAccount({ info, ...frame }: AuthFrame & { info: Pend
       intro={
         <p>
           {t(
-            `Dein SSO-Anbieter hat ${info.email} bestätigt. Bestätige, dass das bestehende Flowplan-Konto dir gehört – danach meldest du dich mit SSO und wie bisher an, mit allen deinen Inhalten.`,
-            `Your SSO provider confirmed ${info.email}. Confirm that the existing Flowplan account is yours – afterwards you sign in with SSO and as before, with all your content.`,
+            `Dein SSO-Anbieter hat ${info.email} bestätigt. Bestätige, dass das bestehende Aboard-Konto dir gehört – danach meldest du dich mit SSO und wie bisher an, mit allen deinen Inhalten.`,
+            `Your SSO provider confirmed ${info.email}. Confirm that the existing Aboard account is yours – afterwards you sign in with SSO and as before, with all your content.`,
           )}
         </p>
       }

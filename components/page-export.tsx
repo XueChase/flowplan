@@ -188,7 +188,7 @@ export function PageExportDialog({
         )}
         <p className="muted">
           {format === "markdown"
-            ? t("Eine Markdown-Datei. Datei- und Seitenlinks verweisen weiterhin auf Flowplan.", "One Markdown file. File and page links keep pointing to Flowplan.")
+            ? t("Eine Markdown-Datei. Datei- und Seitenlinks verweisen weiterhin auf Aboard.", "One Markdown file. File and page links keep pointing to Aboard.")
             : format === "zip"
               ? t("Lokale Anhänge und relative Links sind enthalten. Externe Medien bleiben Links.", "Local attachments and relative links are included. External media stay links.")
               : format === "docx"
@@ -221,8 +221,8 @@ export function PageExportDialog({
         {toClipboard && (
           <p className="muted">
             {t(
-              "Bilder und Anhänge kommen nicht mit: Sie bleiben Links auf Flowplan (vollständige Adressen), die nur mit Zugang zu Flowplan öffnen.",
-              "Pictures and attachments do not come along: they stay links to Flowplan (full addresses) that open only with access to Flowplan.",
+              "Bilder und Anhänge kommen nicht mit: Sie bleiben Links auf Aboard (vollständige Adressen), die nur mit Zugang zu Aboard öffnen.",
+              "Pictures and attachments do not come along: they stay links to Aboard (full addresses) that open only with access to Aboard.",
             )}
           </p>
         )}

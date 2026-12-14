@@ -15,8 +15,8 @@ type Schemas = Record<string, Json>;
 export async function generateMetadata() {
   const t = await serverT();
   return {
-    title: t("API-Dokumentation · Flowplan", "API documentation · Flowplan"),
-    description: t("Die HTTP-API dieser Flowplan-Instanz: Endpunkte, Parameter und Antworten.", "The HTTP API of this Flowplan instance: endpoints, parameters and answers."),
+    title: t("API-Dokumentation · Aboard", "API documentation · Aboard"),
+    description: t("Die HTTP-API dieser Aboard-Instanz: Endpunkte, Parameter und Antworten.", "The HTTP API of this Aboard instance: endpoints, parameters and answers."),
     robots: { index: false, follow: false },
   };
 }

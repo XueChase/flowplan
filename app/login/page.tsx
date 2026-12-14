@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { legalLinks } from "@/lib/legal-links";
-import { sourceUrl } from "@/lib/about";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import Login from "@/components/login";
@@ -29,7 +28,6 @@ export default async function LoginPage({
       {...await loginOptions()}
       error={(await searchParams).authError}
       instanceName={(await instanceSettings()).name}
-      sourceUrl={sourceUrl()}
     />
   );
 }

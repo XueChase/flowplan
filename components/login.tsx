@@ -17,7 +17,6 @@ import { useT } from "./i18n";
 import type { LoginOptions } from "@/lib/local-auth";
 import { joinRefusalText } from "./join-refusal";
 import type { LegalLinks } from "@/lib/legal-links";
-import { GITHUB_URL } from "@/lib/about";
 import { AppProfilesLink } from "./app-profiles-link";
 import { startAppSignIn } from "@/lib/app-sign-in";
 import { appDeviceKey, desktopOnMac, desktopPasskeySignIn } from "@/lib/native-app";
@@ -74,7 +73,6 @@ type Props = Partial<LoginOptions> & {
   // Legal notice and privacy policy of the instance (when set).
   legal?: LegalLinks;
   // The source of the running code (FLOWPLAN_SOURCE_URL, lib/about.ts).
-  sourceUrl?: string;
 };
 
 // Sign-ins in the desktop or mobile app carry its device key: they then
@@ -122,7 +120,6 @@ export default function Login({
   instanceName = "",
   mode: initialMode,
   legal,
-  sourceUrl = GITHUB_URL,
 }: Props) {
   const t = useT();
   // The password form: accounts with e-mail and password, or the LDAP directory.
@@ -189,7 +186,7 @@ export default function Login({
   const passwordId = useId();
   // One line: "Stay signed in" on the left, "Forgot password?" on the right.
   const rememberBox = rememberAvailable && (!desktopApp || (passwordForm && !appKey)) && (
-    <label className="login-remember" title={t("Nur auf eigenen Geräten. Die Anmeldung bleibt bestehen, solange du Flowplan nutzt.", "Only on your own devices. You stay signed in while you use Flowplan.")}>
+    <label className="login-remember" title={t("Nur auf eigenen Geräten. Die Anmeldung bleibt bestehen, solange du Aboard nutzt.", "Only on your own devices. You stay signed in while you use Aboard.")}>
       <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
       {t("Angemeldet bleiben", "Stay signed in")}
     </label>
@@ -384,8 +381,8 @@ export default function Login({
         failure.reason === "failed"
           ? `${t("Die App konnte die Anmeldung nicht öffnen", "The app could not open the sign-in")} (${failure.error || failure.stage}).`
           : t(
-              "Die App hat die Anmeldung nicht geöffnet. Aktualisiere die Flowplan-App und versuche es noch einmal. Passiert es wieder, melde es bitte – das Protokoll der Instanz enthält die Einzelheiten.",
-              "The app did not open the sign-in. Update the Flowplan app and try again. If it happens again, please report it – the instance's log has the details.",
+              "Die App hat die Anmeldung nicht geöffnet. Aktualisiere die App und versuche es noch einmal. Passiert es wieder, melde es bitte – das Protokoll der Instanz enthält die Einzelheiten.",
+              "The app did not open the sign-in. Update the app and try again. If it happens again, please report it – the instance's log has the details.",
             ),
       );
     });
@@ -667,7 +664,7 @@ export default function Login({
           )}
           {desktopRequest && !notice && (
             <div role="status" className="login-notice">
-              {t("Melde dich an, um die Flowplan-App mit deinem Konto zu verbinden.", "Sign in to connect the Flowplan app to your account.")}
+              {t("Melde dich an, um die App mit deinem Konto zu verbinden.", "Sign in to connect the app to your account.")}
             </div>
           )}
           {notice && (
@@ -791,18 +788,17 @@ export default function Login({
               {proxyOnly && !proxyName && !configured && (
                 <div className="callout">
                   {t(
-                    "Melde dich über das Portal an, über das du Flowplan erreichst – danach bist du hier automatisch angemeldet.",
-                    "Sign in through the portal you reach Flowplan from – you are then signed in here automatically.",
+                    "Melde dich über das Portal an, über das du Aboard erreichst – danach bist du hier automatisch angemeldet.",
+                    "Sign in through the portal you reach Aboard from – you are then signed in here automatically.",
                   )}
                 </div>
               )}
               {!configured && !passwordForm && !proxyName && !proxyOnly && (
                 <div className="callout">
                   {t(
-                    "Die Anmeldung wird über deinen OIDC-Anbieter eingerichtet. Wie das geht, steht in der Dokumentation unter „Anmeldung mit OIDC“.",
-                    "Sign-in is set up with your OIDC provider. The documentation explains how under “Sign-in with OIDC”.",
-                  )}{" "}
-                  <a href="https://docs.flowplan.org/sign-in">docs.flowplan.org/sign-in</a>
+                    "Die Anmeldung ist noch nicht eingerichtet. Wende dich an deine Administration.",
+                    "Sign-in has not been configured. Contact your administrator.",
+                  )}
                 </div>
               )}
               {demo && (
@@ -853,7 +849,7 @@ export default function Login({
         {plainHttp && <PlainHttpNote />}
       </div>
       {/* One quiet line: legal links and the language. */}
-      <AuthFooter legal={legal} sourceUrl={sourceUrl} />
+      <AuthFooter legal={legal} showSource={false} />
     </AuthLayout>
   );
 }

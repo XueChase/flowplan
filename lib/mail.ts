@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "./brand";
 import { readFileSync } from "node:fs";
 import { rootCertificates } from "node:tls";
 import { certificateProblem, hostnameProblem, tlsIdentity, tlsServername, tlsVerifyOff } from "./tls-trust";
@@ -47,7 +48,7 @@ export function mailConfig(): MailConfig | null {
     secure: process.env.SMTP_SECURE ? process.env.SMTP_SECURE === "true" : port === 465,
     user: process.env.SMTP_USER || "",
     password: process.env.SMTP_PASSWORD || "",
-    from: process.env.SMTP_FROM || `Flowplan <${process.env.SMTP_USER || "flowplan@localhost"}>`,
+    from: process.env.SMTP_FROM || `${BRAND_NAME} <${process.env.SMTP_USER || "aboard@localhost"}>`,
     tlsCa: tlsCaOf(process.env.SMTP_TLS_CA),
     tlsServername: tlsServername("SMTP"),
     tlsRejectUnauthorized: !tlsVerifyOff("SMTP"),
@@ -128,7 +129,7 @@ function send(config: MailConfig, message: Message) {
 const escape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const appUrl = () => (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
-const instanceName = async () => (await instanceSettings()).name || "Flowplan";
+const instanceName = async () => (await instanceSettings()).name || BRAND_NAME;
 
 // Plain, readable HTML: one column, the brand colour for the button.
 async function layout(
@@ -148,8 +149,8 @@ async function layout(
           "This e-mail comes from {url} because you sent a request there through a form.",
         )
       : tr(
-          "Diese E-Mail kommt von {url}. Benachrichtigungen per E-Mail stellst du in Flowplan unter Einstellungen → Benachrichtigungen ein.",
-          "This e-mail comes from {url}. You can change e-mail notifications in Flowplan under Settings → Notifications.",
+          "Diese E-Mail kommt von {url}. Benachrichtigungen per E-Mail stellst du in Aboard unter Einstellungen → Benachrichtigungen ein.",
+          "This e-mail comes from {url}. You can change e-mail notifications in Aboard under Settings → Notifications.",
         )
   ).replace("{url}", escape(appUrl()));
   const body = paragraphs.map((p) => `<p style="margin:0 0 14px">${p}</p>`).join("");
@@ -350,7 +351,7 @@ export async function queueInviteMail(input: {
         "Sign in with this e-mail address and the workspace is there right away.",
       ),
         ],
-    { label: t("Flowplan öffnen", "Open Flowplan"), url },
+    { label: t("Aboard öffnen", "Open Aboard"), url },
     locale,
   );
   return await queueMail(input.email, subject, text, html);
@@ -440,7 +441,7 @@ export async function queueNotificationDigests(now = Date.now()) {
           ? t("Neue Benachrichtigung", "New notification")
           : t(`${items.length} neue Benachrichtigungen`, `${items.length} new notifications`),
         [
-          t(`Hallo ${escape(first.name)}, das ist in Flowplan passiert:`, `Hello ${escape(first.name)}, this happened in Flowplan:`),
+          t(`Hallo ${escape(first.name)}, das ist in Aboard passiert:`, `Hello ${escape(first.name)}, this happened in Aboard:`),
           `<ul style="padding-left:18px;margin:0">${(await mapAsync(shown, async (n) =>
             // A formatted message (#330) keeps its formatting and its own
             // links; the notification's link follows it (no link in a link).

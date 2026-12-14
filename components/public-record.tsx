@@ -220,7 +220,7 @@ export async function renderPublicRecord(scope: RecordScope) {
       )}
       {/* A publication only reads: no permission line, no guest comments. */}
       {!scope.publication && <SharedInteractions key={row.id} token={token} initial={await sharedContent(token, page.id, row.id)} />}
-      <footer className="home-footnote">{t("Mit Flowplan geteilt", "Shared with Flowplan")}</footer>
+      <footer className="home-footnote">{t("Mit Aboard geteilt", "Shared with Aboard")}</footer>
     </main>
   );
 }

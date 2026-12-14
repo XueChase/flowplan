@@ -286,8 +286,8 @@ export function PasskeysRow() {
                   "In the app you add passkeys in the browser, where they are stored (iCloud Keychain, Google Password Manager or your password manager). Signing in with a passkey then works in the app too – through the browser.",
                 )
               : t(
-                  "In der App legst du Passkeys im Browser an: Öffne Flowplan in Safari oder Chrome unter Einstellungen → Konto → Passkeys. Anmelden per Passkey geht danach auch in der App – über den Browser.",
-                  "In the app you add passkeys in the browser: open Flowplan in Safari or Chrome under Settings → Account → Passkeys. Signing in with a passkey then works in the app too – through the browser.",
+                  "In der App legst du Passkeys im Browser an: Öffne Aboard in Safari oder Chrome unter Einstellungen → Konto → Passkeys. Anmelden per Passkey geht danach auch in der App – über den Browser.",
+                  "In the app you add passkeys in the browser: open Aboard in Safari or Chrome under Settings → Account → Passkeys. Signing in with a passkey then works in the app too – through the browser.",
                 )
             : inBrowser
             ? t(
@@ -431,7 +431,7 @@ export function EmailChangeRow() {
         `Waiting for confirmation: ${state.pending.email}. The link in that address's inbox is valid until ${until(state.pending.expires)}.`,
       )
     : state.mail
-      ? t("Damit meldest du dich an. Eine neue Adresse bestätigst du mit einem Link, den Flowplan an sie schickt.", "You sign in with it. You confirm a new address with a link Flowplan sends to it.")
+      ? t("Damit meldest du dich an. Eine neue Adresse bestätigst du mit einem Link, den Aboard an sie schickt.", "You sign in with it. You confirm a new address with a link Aboard sends to it.")
       : t("Diese Instanz versendet keine E-Mails – deine Adresse ändert die Administration für dich.", "This instance does not send e-mails – the administrators change your address for you.");
   return (
     <SettingRow anchor="email" label={t("E-Mail-Adresse", "E-mail address")} description={description}>
@@ -458,8 +458,8 @@ export function EmailChangeRow() {
           pending={{
             title: t("E-Mail-Adresse ändern", "Change e-mail address"),
             text: t(
-              "Flowplan schickt einen Link an die neue Adresse; sie gilt erst, wenn du ihn innerhalb von 24 Stunden öffnest. Deine bisherige Adresse bekommt einen Hinweis. Du bleibst angemeldet.",
-              "Flowplan sends a link to the new address; it applies once you open the link within 24 hours. Your current address gets a notice. You stay signed in.",
+              "Aboard schickt einen Link an die neue Adresse; sie gilt erst, wenn du ihn innerhalb von 24 Stunden öffnest. Deine bisherige Adresse bekommt einen Hinweis. Du bleibst angemeldet.",
+              "Aboard sends a link to the new address; it applies once you open the link within 24 hours. Your current address gets a notice. You stay signed in.",
             ),
             button: t("Link senden", "Send link"),
             newEmail: true,

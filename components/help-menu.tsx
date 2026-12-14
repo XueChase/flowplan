@@ -22,8 +22,8 @@ export type FeedbackEntry = {
 // The Feedback entries for what the instance chose. `context` is read when
 // the entries are built (at opening), so the kind of page is current.
 export function feedbackEntries(view: FeedbackView | undefined, context: () => FeedbackContext, t: T): FeedbackEntry[] {
-  const target = view ?? { target: "github" as const };
-  if (target.target === "off") return [];
+  if (!view || view.target === "off") return [];
+  const target = view;
   const bug = { id: "bug" as const, label: t("Fehler melden", "Report a bug"), keywords: t("feedback bug fehler problem melden issue", "feedback bug fehler problem report issue"), icon: Bug };
   const idea = {
     id: "idea" as const,

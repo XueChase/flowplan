@@ -183,7 +183,7 @@ const dateText = (due: number, locale: Locale) =>
 async function warningMail(c: Pick<Candidate, "id" | "name" | "email">, due: number, now: number, reminder: boolean) {
   const locale = await userLocale(c.id);
   const t = translate(locale);
-  const instance = (await instanceSettings()).name || "Flowplan";
+  const instance = (await instanceSettings()).name || "Aboard";
   const date = dateText(due, locale);
   const url = await issueKeepLink(c.id, due, now);
   return await queueLinkMail({

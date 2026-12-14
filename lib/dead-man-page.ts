@@ -25,7 +25,7 @@ function page(locale: Locale, title: string, body: string, status = 200) {
   );
 }
 const open = (locale: Locale) =>
-  `<p><a href="${escape(mailAppUrl())}/${DEADMAN_LINK}">${escape(translate(locale)("Flowplan öffnen", "Open Flowplan"))}</a></p>`;
+  `<p><a href="${escape(mailAppUrl())}/${DEADMAN_LINK}">${escape(translate(locale)("Aboard öffnen", "Open Aboard"))}</a></p>`;
 function gone(locale: Locale = "de") {
   const t = translate(locale);
   return page(
@@ -33,8 +33,8 @@ function gone(locale: Locale = "de") {
     t("Link nicht mehr gültig", "Link no longer valid"),
     `<p>${escape(
       t(
-        "Dieser Link wurde schon benutzt, ist abgelaufen, oder die Nachricht ist inzwischen ausgeschaltet oder verschickt. Melde dich einfach in Flowplan an – jede Anmeldung zählt als Lebenszeichen. Den Stand siehst du unter Einstellungen → Konto & Sicherheit → Nachricht bei Inaktivität.",
-        "This link was already used or has expired, or the message has been switched off or sent meanwhile. Simply sign in to Flowplan – every sign-in counts as a sign of life. See where things stand under Settings → Account & security → Inactivity message.",
+        "Dieser Link wurde schon benutzt, ist abgelaufen, oder die Nachricht ist inzwischen ausgeschaltet oder verschickt. Melde dich einfach in Aboard an – jede Anmeldung zählt als Lebenszeichen. Den Stand siehst du unter Einstellungen → Konto & Sicherheit → Nachricht bei Inaktivität.",
+        "This link was already used or has expired, or the message has been switched off or sent meanwhile. Simply sign in to Aboard – every sign-in counts as a sign of life. See where things stand under Settings → Account & security → Inactivity message.",
       ),
     )}</p>${open(locale)}`,
     410,
@@ -68,8 +68,8 @@ export async function deadmanHere(token: string) {
     t("Danke – du bist zurückgemeldet", "Thanks – you are checked in"),
     `<p>${escape(
       t(
-        `Deine Nachricht bei Inaktivität für „${result.workspace}“ bleibt eingeschaltet und wird frühestens am ${when(result.fireAt)} verschickt – nur wenn du bis dahin Flowplan nicht nutzt. Warst du das nicht? Prüfe in Flowplan unter Einstellungen → Konto & Sicherheit deine Geräte und die Nachricht bei Inaktivität.`,
-        `Your inactivity message for “${result.workspace}” stays on and is sent on ${when(result.fireAt)} at the earliest – only if you do not use Flowplan until then. Wasn't you? Check your devices and the inactivity message in Flowplan under Settings → Account & security.`,
+        `Deine Nachricht bei Inaktivität für „${result.workspace}“ bleibt eingeschaltet und wird frühestens am ${when(result.fireAt)} verschickt – nur wenn du bis dahin Aboard nicht nutzt. Warst du das nicht? Prüfe in Aboard unter Einstellungen → Konto & Sicherheit deine Geräte und die Nachricht bei Inaktivität.`,
+        `Your inactivity message for “${result.workspace}” stays on and is sent on ${when(result.fireAt)} at the earliest – only if you do not use Aboard until then. Wasn't you? Check your devices and the inactivity message in Aboard under Settings → Account & security.`,
       ),
     )}</p>${open(result.locale)}`,
   );
