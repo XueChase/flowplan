@@ -1,16 +1,8 @@
 "use client";
-// The help menu (#846): the "?" at the bottom of the sidebar opens it –
-// keyboard shortcuts, the documentation and "Feedback" (lib/feedback.ts):
-// report a bug, suggest an idea, ask in Discord, or the instance's own form.
-// On phones the Feedback entries are a part of the "Mehr" sheet
-// (FeedbackSheetPart); the command palette has them as commands
-// (components/workspace-app.tsx). The "?" key still opens the shortcuts.
-import type { ReactElement } from "react";
-import * as Dropdown from "@radix-ui/react-dropdown-menu";
-import { BookOpen, Bug, ChatsCircle, Keyboard, Lightbulb, type Icon } from "@phosphor-icons/react";
+// Feedback entries for the phone's “More” sheet and the command palette.
+import { Bug, ChatsCircle, Lightbulb, type Icon } from "@phosphor-icons/react";
 import { bugReportUrl, DISCORD_URL, feedbackFormUrl, ideaUrl, type FeedbackContext, type FeedbackView } from "@/lib/feedback";
 import { useT } from "./i18n";
-import { safeCollisionPadding } from "./safe-area";
 import { showNotice } from "./ui";
 
 type T = (de: string, en: string) => string;
@@ -84,70 +76,6 @@ export function openFeedbackEntry(entry: FeedbackEntry) {
 }
 
 const linkProps = (entry: FeedbackEntry) => (entry.external ? { target: "_blank", rel: "noopener" } : {});
-
-// The menu of the "?" symbol: `trigger` is the symbol's button.
-export function HelpMenu({
-  trigger,
-  docsUrl,
-  onShortcuts,
-  feedback,
-}: {
-  trigger: ReactElement;
-  docsUrl: string;
-  onShortcuts: () => void;
-  // Built when the menu opens.
-  feedback: () => FeedbackEntry[];
-}) {
-  const t = useT();
-  return (
-    <Dropdown.Root modal={false}>
-      <Dropdown.Trigger asChild>{trigger}</Dropdown.Trigger>
-      <Dropdown.Portal>
-        <Dropdown.Content className="dropdown help-menu" side="top" align="start" sideOffset={6} collisionPadding={safeCollisionPadding()} aria-label={t("Hilfe", "Help")}>
-          <Dropdown.Item className="dropdown-item" onSelect={onShortcuts}>
-            <Keyboard />
-            {t("Tastenkürzel", "Keyboard shortcuts")}
-          </Dropdown.Item>
-          <Dropdown.Item className="dropdown-item" asChild>
-            <a href={docsUrl} target="_blank" rel="noopener">
-              <BookOpen />
-              {t("Dokumentation", "Documentation")}
-            </a>
-          </Dropdown.Item>
-          <FeedbackItems entries={feedback()} />
-        </Dropdown.Content>
-      </Dropdown.Portal>
-    </Dropdown.Root>
-  );
-}
-
-function FeedbackItems({ entries }: { entries: FeedbackEntry[] }) {
-  const t = useT();
-  if (!entries.length) return null;
-  return (
-    <>
-      <Dropdown.Separator className="dropdown-separator" />
-      <Dropdown.Group aria-label={t("Feedback", "Feedback")}>
-        <Dropdown.Label className="menu-label">{t("Feedback", "Feedback")}</Dropdown.Label>
-        {entries.map((entry) =>
-          entry.href ? (
-            <Dropdown.Item key={entry.id} className="dropdown-item" asChild>
-              <a href={entry.href} data-feedback={entry.id} {...linkProps(entry)}>
-                <entry.icon />
-                {entry.label}
-              </a>
-            </Dropdown.Item>
-          ) : (
-            <Dropdown.Item key={entry.id} className="dropdown-item" data-feedback={entry.id} onSelect={entry.onSelect}>
-              <entry.icon />
-              {entry.label}
-            </Dropdown.Item>
-          ),
-        )}
-      </Dropdown.Group>
-    </>
-  );
-}
 
 // The Feedback part of the phone's "Mehr" sheet, below the places.
 export function FeedbackSheetPart({ entries, onChosen }: { entries: FeedbackEntry[]; onChosen: () => void }) {

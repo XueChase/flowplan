@@ -1,4 +1,5 @@
 "use client";
+import { BRAND_NAME } from "@/lib/brand";
 import { setCanCreatePages } from "./create-rights";
 import { safeCollisionPadding } from "./safe-area";
 import { applyTheme, setThemeChoice, syncThemeColor, themeChoice, watchTheme, type ThemeChoice } from "@/lib/theme";
@@ -86,10 +87,9 @@ import { DatabaseLabelsContext } from "./database-picker";
 import { contextOf, type TemplatePropertyField } from "@/lib/page-properties";
 import { Tag as TagIcon, type Icon } from "@phosphor-icons/react";
 import { SidebarMore, SidebarToolRow, type SidebarTool } from "./sidebar-tools";
-import { FeedbackSheetPart, feedbackEntries, HelpMenu, openFeedbackEntry } from "./help-menu";
+import { FeedbackSheetPart, feedbackEntries, openFeedbackEntry } from "./help-menu";
 import { feedbackArea, type FeedbackContext } from "@/lib/feedback";
 import { clientDiagnostics, currentClientHints } from "@/lib/diagnostics-text";
-import { docsLanguage } from "@/lib/i18n";
 import { openPageAliases, AliasIcon } from "./page-aliases";
 import type { AskRequest } from "./ai-ask";
 import { useMedia } from "./use-media";
@@ -241,7 +241,6 @@ import {
   Sparkle,
   Gift,
   MarkdownLogo,
-  Question,
   Info as InfoIcon,
   Keyboard,
   Presentation as PresentIcon,
@@ -5700,18 +5699,7 @@ export default function WorkspaceApp({
       : []),
     { id: "trash", label: t("Papierkorb", "Trash"), icon: Trash, selected: screen === "trash", onSelect: () => go("trash") },
     { id: "settings", label: t("Einstellungen", "Settings"), icon: GearSix, selected: screen === "settings", onSelect: () => go("settings") },
-    {
-      // The help menu (#846, components/help-menu.tsx): keyboard shortcuts,
-      // the documentation and Feedback. The "?" key still opens the shortcuts.
-      id: "shortcuts",
-      label: t("Hilfe & Feedback", "Help & feedback"),
-      icon: Question,
-      className: "sidebar-help",
-      onSelect: () => setShortcuts(true),
-      menu: (button) => (
-        <HelpMenu trigger={button} docsUrl={`https://docs.flowplan.org/${docsLanguage(locale)}`} onShortcuts={() => setShortcuts(true)} feedback={feedback} />
-      ),
-    },
+    { id: "shortcuts", label: t("Tastenkürzel", "Keyboard shortcuts"), icon: Keyboard, className: "sidebar-help", onSelect: () => setShortcuts(true) },
   ];
   // Each person's choice of symbols (#589, lib/sidebar-tools-pref.ts): the
   // row leaves the hidden ones out; the phone's "Mehr" sheet too, but keeps
@@ -6028,7 +6016,7 @@ export default function WorkspaceApp({
             }}
           >
             <BrandMark size={28} />
-            <span>flowplan</span>
+            <span>{BRAND_NAME}</span>
             {boot.instance?.name && (
               <small className="instance-name">{boot.instance.name}</small>
             )}

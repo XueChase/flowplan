@@ -1,3 +1,4 @@
+import { BRAND_MARK_PATH, BRAND_MARK_TRANSFORM } from "./brand";
 // A workspace's look (#196): one accent colour, a background tint and three
 // typefaces (interface, headings, code), set by its owners in Settings →
 // Workspace → Appearance and seen by every member – unless they chose
@@ -221,8 +222,7 @@ export function logoColors(accent: string): LogoColors {
 export function logoSvg({ from, to, ink }: LogoColors = DEFAULT_LOGO) {
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs>` +
-    `<rect width="32" height="32" rx="9" fill="url(#g)"/><path d="M16 6.8 25.2 11.4 16 16 6.8 11.4Z" fill="${ink}"/>` +
-    `<g fill="none" stroke="${ink}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 16 16 20.6 25.2 16" opacity=".72"/><path d="M6.8 20.6 16 25.2 25.2 20.6" opacity=".42"/></g></svg>`
+    `<rect width="32" height="32" rx="9" fill="url(#g)"/><path d="${BRAND_MARK_PATH}" transform="${BRAND_MARK_TRANSFORM}" fill="${ink}"/></svg>`
   );
 }
 // The colour the mark is drawn from (#591): its own colour if the look has

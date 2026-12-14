@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@/lib/brand";
 import type { MetadataRoute } from "next";
 import { cookies, headers } from "next/headers";
 import { LOCALE_COOKIE, pickLocale, translate } from "@/lib/i18n";
@@ -11,8 +12,8 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
   const t = translate(locale);
   const icon = [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }];
   return {
-    name: "Flowplan",
-    short_name: "Flowplan",
+    name: BRAND_NAME,
+    short_name: BRAND_NAME,
     description: t("Dein Arbeitsbereich für Notizen und Projekte", "Your workspace for notes and projects"),
     start_url: "/",
     display: "standalone",

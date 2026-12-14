@@ -7,6 +7,7 @@
 // button for the way last used on this device, the other ways below it,
 // "Mit E-Mail und Passwort" opens the form in place – on phones at the
 // bottom, in reach of the thumb.
+import { BRAND_NAME } from "@/lib/brand";
 import { BrandMark } from "./brand-mark";
 import { formReturnPath, loginReturnPath } from "@/lib/page-location";
 import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from "react";
@@ -418,7 +419,7 @@ export default function Login({
     ? [t("Aus einer Sicherung", "Restore from"), t("wiederherstellen.", "a backup.")]
     : mode === "register"
       ? firstAccount
-        ? [t("Willkommen bei", "Welcome to"), t("deinem Flowplan.", "your Flowplan.")]
+        ? [t("Willkommen bei", "Welcome to"), `${BRAND_NAME}.`]
         : [t("Konto", "Create your"), t("erstellen.", "account.")]
       : mode === "confirm" || mode === "totp"
         ? [t("Fast", "Almost"), t("geschafft.", "there.")]

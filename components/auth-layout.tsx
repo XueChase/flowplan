@@ -4,6 +4,7 @@
 // on the left a panel in Flowplan's colours with the logo and one line, on
 // the right the page's own column. Phones and narrow windows show only the
 // column (app/globals.css, "Sign-in: split layout").
+import { BRAND_NAME } from "@/lib/brand";
 import type { ReactNode } from "react";
 import { BrandMark } from "./brand-mark";
 import { useT } from "./i18n";
@@ -31,7 +32,7 @@ export function AuthLayout({
       <div className="auth-panel">
         <div className="auth-panel-brand">
           <BrandMark size={34} animation={busy ? "flow" : undefined} />
-          flowplan
+          {BRAND_NAME}
           {instanceName && <span className="auth-panel-instance"> · {instanceName}</span>}
         </div>
         <p className="auth-panel-line">

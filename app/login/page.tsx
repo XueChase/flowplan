@@ -11,8 +11,8 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
   const t = await serverT();
   return {
-    title: t("Anmelden · Flowplan", "Sign in · Flowplan"),
-    description: t("Melde dich bei Flowplan an – mit Passkey, Passwort oder Single Sign-on.", "Sign in to Flowplan – with a passkey, password or single sign-on."),
+    title: t("Anmelden · Aboard", "Sign in · Aboard"),
+    description: t("Melde dich bei Aboard an – mit Passkey, Passwort oder Single Sign-on.", "Sign in to Aboard – with a passkey, password or single sign-on."),
     alternates: { canonical: "/login" },
     robots: { index: true, follow: true },
   };

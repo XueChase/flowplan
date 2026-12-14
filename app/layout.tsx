@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@/lib/brand";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./expand-viewer.css";
@@ -100,27 +101,27 @@ import { PUBLIC_PAGES_META, publicPagesOrigin } from "@/lib/public-pages";
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await requestLocale();
   const say = translate(locale);
-  const title = say("Flowplan — Dein Raum für Ideen", "Flowplan — Room for your ideas");
-  const description = say("Flowplan: Dokumente, Datenbanken, Whiteboards und Journal in einem Arbeitsbereich. Open Source, ohne Tracking.", "Flowplan: documents, databases, whiteboards and a journal in one workspace. Open source, without tracking.");
+  const title = say("Aboard — Dein Raum für Ideen", "Aboard — Room for your ideas");
+  const description = say("Aboard: Dokumente, Datenbanken, Whiteboards und Journal in einem Arbeitsbereich. Open Source, ohne Tracking.", "Aboard: documents, databases, whiteboards and a journal in one workspace. Open source, without tracking.");
   return {
   metadataBase: new URL(siteUrl()),
   title,
   description,
-  applicationName: "Flowplan",
+  applicationName: BRAND_NAME,
   // Workspaces are private; the public pages switch indexing on.
   robots: { index: false, follow: false },
   openGraph: {
     type: "website",
-    siteName: "Flowplan",
+    siteName: BRAND_NAME,
     title,
     description,
     // Open Graph wants language_REGION: "zh-Hant-TW" → "zh_TW".
     locale: localeTag(locale).replace(/-(?:[A-Za-z]{4}-)?/, "_"),
-    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "Flowplan" }],
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "Aboard" }],
   },
   twitter: { card: "summary_large_image", title, description, images: ["/opengraph-image"] },
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, title: "Flowplan", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "Aboard", statusBarStyle: "default" },
   other: { "apple-mobile-web-app-capable": "yes" },
   icons: {
     icon: [
