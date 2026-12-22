@@ -1656,6 +1656,41 @@ const editorScenes: Scene[] = [
 ];
 
 const databaseScenes: Scene[] = [
+  {
+    id: "resource-plan-contracts",
+    group: "Databases",
+    title: "Resource plan – contracts",
+    covers: ["components/resource-contracts.tsx"],
+    steps: async (page, ctx) => {
+      const { id: pageId } = await ctx.command({
+        action: "page.create", workspaceId: ctx.ids.workspaceId, spaceId: ctx.ids.spaceId, parentId: ctx.ids.sandboxId,
+        kind: "database", title: "Annual resource plan", starterTemplate: "resourcePlan",
+      });
+      await ctx.command({ action: "admin.resourceContracts.create", pageId,
+        contract: { number: "C-2027-01", customer: "Northwind", amountCents: 8_400_000 } });
+      await ctx.command({ action: "admin.resourceContracts.project", pageId,
+        project: { contractNumber: "C-2027-01", number: "PRJ-2027-01", name: "Supplier portal" } });
+      await ctx.open(`#page=${pageId}`);
+      await button(page.getByRole("region", { name: "Annual resource plan" }), "Contracts").click();
+      await waitDialog(page, "Contracts");
+      await dialog(page, "Contracts").getByText("Supplier portal", { exact: true }).waitFor();
+    },
+  },
+  {
+    id: "resource-plan-pool",
+    group: "Databases",
+    title: "Resource plan – resource pool",
+    covers: ["components/resource-plan-summary.tsx"],
+    steps: async (page, ctx) => {
+      const { id } = await ctx.command({
+        action: "page.create", workspaceId: ctx.ids.workspaceId, spaceId: ctx.ids.spaceId, parentId: ctx.ids.sandboxId,
+        kind: "database", title: "Annual resource plan", starterTemplate: "resourcePlan",
+      });
+      await ctx.open(`#page=${id}`);
+      await button(page.getByRole("region", { name: "Annual resource plan" }), "Resource pool").click();
+      await waitDialog(page, "Resource pool");
+    },
+  },
   ...(
     [
       ["board", "Board"],

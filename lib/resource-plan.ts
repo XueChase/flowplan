@@ -108,6 +108,41 @@ function allocationDays(cells: Record<string, unknown>) {
   return { start, end };
 }
 
+function resourceWorkdays(calendars: readonly HolidayCalendarYear[]) {
+  const overrides = new Map(calendars.flatMap(({ days }) => days.map(({ date, isOffDay }) => [asDay(date), !isOffDay] as const)));
+  const working = (day: number) => overrides.get(day) ?? workday(day);
+  const differences = [...overrides].filter(([day, isWorking]) => workday(day) !== isWorking);
+  const countWorking = (start: number, end: number) => {
+    let count = workdays(start, end);
+    for (const [day, isWorking] of differences) {
+      if (day >= start && day <= end) count += isWorking ? 1 : -1;
+    }
+    return count;
+  };
+  return { working, countWorking };
+}
+
+export function resourceAllocationDays(calendars: readonly HolidayCalendarYear[]) {
+  const { countWorking } = resourceWorkdays(calendars);
+  return (cells: Record<string, unknown>) => {
+    const { start, end } = allocationDays(cells);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+    const weekdays = countWorking(start, end);
+    const iso = (day: number) => new Date(day * dayMs).toISOString().slice(0, 10);
+    return {
+      start: iso(start),
+      end: iso(end),
+      days: weekdays || end - start + 1,
+      daysBetween(from: string, until?: string) {
+        const first = Math.max(start, asDay(from));
+        const last = until ? Math.min(end, asDay(until) - 1) : end;
+        if (last < first) return 0;
+        return weekdays ? countWorking(first, last) : last - first + 1;
+      },
+    };
+  };
+}
+
 export function resourcePlanRowsForYear<T extends { cells: Record<string, unknown> }>(rows: readonly T[], year: number): T[] {
   const first = asDay(`${year}-01-01`);
   const next = asDay(`${year + 1}-01-01`);
@@ -134,7 +169,7 @@ export function initialResourcePlanYear(rows: readonly { cells: Record<string, u
 }
 
 type PersonMonth = { hours: number; overtime: number };
-type ProjectMonth = { hours: number; people: Set<string>; roleHours: Map<ResourceRole, number> };
+export type ProjectMonth = { hours: number; people: Set<string>; roleHours: Map<ResourceRole, number>; personHours: Map<string, number> };
 export function annualResourcePlan(rows: readonly { cells: Record<string, unknown> }[], year: number, roles: ResourcePlanSettings["roles"] = {}, calendars: readonly HolidayCalendarYear[] = []) {
   const startOfYear = asDay(String(year).padStart(4, "0") + "-01-01");
   const monthStarts = Array.from({ length: 13 }, (_, i) => {
@@ -142,16 +177,7 @@ export function annualResourcePlan(rows: readonly { cells: Record<string, unknow
     date.setUTCMonth(i);
     return date.getTime() / dayMs;
   });
-  const overrides = new Map(calendars.flatMap(({ days }) => days.map(({ date, isOffDay }) => [asDay(date), !isOffDay] as const)));
-  const working = (day: number) => overrides.get(day) ?? workday(day);
-  const differences = [...overrides].filter(([day, isWorking]) => workday(day) !== isWorking);
-  const countWorking = (start: number, end: number) => {
-    let count = workdays(start, end);
-    for (const [day, isWorking] of differences) {
-      if (day >= start && day <= end) count += isWorking ? 1 : -1;
-    }
-    return count;
-  };
+  const { working, countWorking } = resourceWorkdays(calendars);
   const capacity = monthStarts.slice(0, 12).map((start, month) => countWorking(start, monthStarts[month + 1] - 1) * dailyCapacity);
   const people = new Map<string, PersonMonth[]>();
   const projects = new Map<string, ProjectMonth[]>();
@@ -179,7 +205,7 @@ export function annualResourcePlan(rows: readonly { cells: Record<string, unknow
       if (!days) continue;
       let projectMonths = projects.get(project);
       if (!projectMonths) {
-        projectMonths = Array.from({ length: 12 }, () => ({ hours: 0, people: new Set(), roleHours: new Map() }));
+        projectMonths = Array.from({ length: 12 }, () => ({ hours: 0, people: new Set(), roleHours: new Map(), personHours: new Map() }));
         projects.set(project, projectMonths);
       }
       const projectMonth = projectMonths[month];
@@ -198,6 +224,7 @@ export function annualResourcePlan(rows: readonly { cells: Record<string, unknow
         personMonths[month].hours += allocated;
         projectMonth.hours += allocated;
         projectMonth.people.add(id);
+        projectMonth.personHours.set(id, (projectMonth.personHours.get(id) ?? 0) + allocated);
         const role = roles[id];
         if (role) projectMonth.roleHours.set(role, (projectMonth.roleHours.get(role) ?? 0) + allocated);
         for (let day = first; day <= last; day++) {
@@ -212,4 +239,40 @@ export function annualResourcePlan(rows: readonly { cells: Record<string, unknow
     }
   }
   return { capacity, people, projects, incomplete };
+}
+
+export function packAnnualResourcePlan(plan: ReturnType<typeof annualResourcePlan>) {
+  return {
+    capacity: plan.capacity,
+    people: [...plan.people],
+    projects: [...plan.projects].map(([name, months]) => [name, months.map((month) => ({
+      hours: month.hours,
+      roleHours: [...month.roleHours],
+      personHours: [...month.personHours],
+    }))] as const),
+    incomplete: plan.incomplete,
+  };
+}
+
+export type ResourcePlanOverview = {
+  year: number;
+  viewId: string;
+  query: string;
+  count: number;
+  names: string[];
+  plan: ReturnType<typeof packAnnualResourcePlan>;
+};
+
+export function unpackAnnualResourcePlan(plan: ReturnType<typeof packAnnualResourcePlan>): ReturnType<typeof annualResourcePlan> {
+  return {
+    capacity: plan.capacity,
+    people: new Map(plan.people),
+    projects: new Map(plan.projects.map(([name, months]) => [name, months.map((month) => ({
+      hours: month.hours,
+      people: new Set(month.personHours.map(([id]) => id)),
+      roleHours: new Map(month.roleHours),
+      personHours: new Map(month.personHours),
+    }))])),
+    incomplete: plan.incomplete,
+  };
 }

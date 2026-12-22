@@ -142,6 +142,7 @@ async function account(name: string, used = true) {
 const seen = async (u: Identity) => (await one<{ seen_version: string | null }>("SELECT seen_version FROM users WHERE id=?", u.id))?.seen_version;
 
 test("a person sees the skipped versions once; closing marks the running version as seen", async () => {
+  await saveInstanceSettings({ updateNotesDefault: "all" });
   const anna = await account("notes-anna");
   await run("UPDATE users SET seen_version=? WHERE id=?", "1.2.3", anna.id);
   const first = await userNotes.userUpdateNotes(anna, { current: "1.10.0", notes: ALL });
@@ -160,6 +161,7 @@ test("a person sees the skipped versions once; closing marks the running version
 });
 
 test("new accounts start at the running version with the administration's default, no backlog", async () => {
+  await saveInstanceSettings({ updateNotesDefault: "all" });
   const fresh = await account("notes-new", false);
   assert.deepEqual(await userNotes.userUpdateNotes(fresh, { current: "1.10.0", notes: ALL }), { level: "all" });
   assert.equal(await seen(fresh), "1.10.0");
@@ -211,6 +213,7 @@ test("the levels decide whether the dialog comes; with nothing to show the versi
 });
 
 test("commands: profile.updateNotes and releaseNotes.list, validated, in the bootstrap and the API docs", async () => {
+  await saveInstanceSettings({ updateNotesDefault: "all" });
   const cara = await account("notes-cara");
   const wid = await createWorkspace(cara.id, "Neuigkeiten");
   const boot = await bootstrap(cara, wid);

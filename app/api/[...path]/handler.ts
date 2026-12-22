@@ -97,7 +97,7 @@ import {
   hash,
   inviteToken,
 } from "@/lib/auth";
-import { bootstrap, pageData, command, rows, database, type PageRowsOptions } from "@/lib/api";
+import { bootstrap, pageData, command, rows, database, resourcePlanData, type PageRowsOptions } from "@/lib/api";
 import { idempotencyHook, withIdempotency } from "@/lib/idempotency";
 import {
   requirePage,
@@ -1148,6 +1148,8 @@ async function handleUserGET(req: Request, url: URL, path: string[], user: Ident
       if (draft && "existing" in draft) return NextResponse.json(await pageData(user, draft.existing, { presence: false }), { headers: { "Cache-Control": "no-store" } });
       if (draft) return NextResponse.json(draft.data, { headers: { "Cache-Control": "no-store" } });
     }
+    if (path[0] === "pages" && path[1] && path[2] === "resource-plan" && path.length === 3)
+      return jsonWithTag(req, await resourcePlanData(user, path[1], url.searchParams));
     if (path[0] === "pages" && path[1]) {
       // Offline refreshes (X-Flowplan-Offline) and loading ahead on hover
       // (X-Flowplan-Prefetch, components/prefetch.ts) do not count as presence.
@@ -2794,7 +2796,7 @@ function pageRowsOptions(url: URL): PageRowsOptions {
   const rows = url.searchParams.get("rows");
   if (rows !== "slim" && rows !== "window") return {};
   const since = url.searchParams.get("rowsSince");
-  return { rows, ...(since && since.length <= 40 ? { rowsSince: since } : {}) };
+  return { rows, ...(since && since.length <= 40 ? { rowsSince: since } : {}), ...(url.searchParams.get("resourceOverview") === "1" ? { resourceOverview: true } : {}) };
 }
 // What an answer with `rows` holds (X-Flowplan-Rows): every record ("all"),
 // a delta or none ("window") – the service worker keeps only "all" for

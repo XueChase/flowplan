@@ -39,7 +39,10 @@ export type OpenedDatabase = { body: Uint8Array; etag: string; rows: RowsKind | 
 // header X-Flowplan-Rows; null for the API's answer.
 export type RowsKind = "all" | "delta" | "window";
 export function rowsKind(data: unknown): RowsKind | null {
-  if (!data || typeof data !== "object" || !("rowsCursor" in data)) return null;
+  if (!data || typeof data !== "object") return null;
+  // An overview has no raw rows and must never replace the offline copy.
+  if ("resourceOverview" in data) return "window";
+  if (!("rowsCursor" in data)) return null;
   return "rowsDelta" in data ? "delta" : "rowsPaged" in data ? "window" : "all";
 }
 // `present`: who is on the page; `activity`: the fields withActivity() adds.

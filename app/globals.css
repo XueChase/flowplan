@@ -47790,6 +47790,9 @@ td > span > .required-missing:only-child {
   font-size: .85rem;
   color: var(--muted);
 }
+.resource-plan-detail-toggle {
+  margin-block: .5rem;
+}
 .resource-plan-toolbar,
 .resource-plan-controls {
   display: flex;
@@ -47800,13 +47803,42 @@ td > span > .required-missing:only-child {
 .resource-plan-toolbar {
   justify-content: space-between;
 }
-.resource-plan-controls [role="group"] {
-  display: flex;
-  gap: .25rem;
+.resource-plan-perspectives {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
 }
-.resource-plan-controls [aria-pressed="true"] {
+.resource-plan-controls .resource-plan-perspectives .button {
+  min-width: 0;
+  height: calc(2.5rem - 2px);
+  padding-inline: .75rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.resource-plan-controls .resource-plan-perspectives .button + .button {
+  border-inline-start: 1px solid var(--border);
+}
+.resource-plan-controls .resource-plan-perspectives .button:first-child {
+  border-start-start-radius: 7px;
+  border-end-start-radius: 7px;
+}
+.resource-plan-controls .resource-plan-perspectives .button:last-child {
+  border-start-end-radius: 7px;
+  border-end-end-radius: 7px;
+}
+.resource-plan-controls .resource-plan-perspectives .button:hover {
+  background: var(--hover);
+}
+.resource-plan-controls .resource-plan-perspectives .button[aria-pressed="true"] {
   background: var(--accent-soft);
   color: var(--accent-strong);
+  font-weight: 600;
 }
 .resource-plan-scroll {
   overflow-x: auto;
@@ -47874,10 +47906,10 @@ td > span > .required-missing:only-child {
   padding-block: .35rem;
   border-bottom: 1px solid var(--border);
 }
-.resource-pool-row select {
+.resource-pool-row .fp-select {
   width: 100%;
   min-width: 0;
-  padding: .25rem;
+  padding: .25rem .5rem;
   font-size: .85rem;
 }
 .resource-pool-name {
@@ -47937,7 +47969,7 @@ td > span > .required-missing:only-child {
   display: inline-grid;
   place-items: center;
   min-width: 3rem;
-  height: 2rem;
+  height: calc(2.5rem - .4rem - 2px);
   padding: 0 .45rem;
   border: 0;
   border-radius: 5px;
@@ -47967,13 +47999,14 @@ td > span > .required-missing:only-child {
 .resource-plan-avatars {
   display: flex;
   align-items: center;
-  gap: .2rem;
-  overflow-x: auto;
-  max-width: min(100%, 18rem);
-  padding: .2rem;
-  margin-inline-end: auto;
+  flex: 1 1 14rem;
+  flex-wrap: wrap;
+  gap: .3rem;
+  min-width: 0;
+  max-width: 100%;
+  padding: .25rem;
 }
-.resource-plan-avatars button {
+.resource-plan-avatars button:not(.resource-plan-all-people) {
   display: inline-grid;
   place-items: center;
   flex: 0 0 auto;
@@ -47986,6 +48019,11 @@ td > span > .required-missing:only-child {
 .resource-plan-avatars button:hover,
 .resource-plan-avatars button:focus-visible {
   border-color: var(--blue);
+}
+.resource-plan-avatars .resource-plan-all-people {
+  min-height: 2rem;
+  padding: .2rem .5rem;
+  font-size: .8rem;
 }
 .resource-project-create {
   display: flex;
@@ -48001,42 +48039,112 @@ td > span > .required-missing:only-child {
   outline: 1px dashed var(--blue);
   outline-offset: -2px;
 }
-.resource-project-slot {
-  display: inline-grid;
-  place-items: center;
-  min-width: 1.6rem;
-  min-height: 1.6rem;
-  padding: .15rem;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--accent-strong);
-  cursor: pointer;
-}
-.resource-project-slot:hover,
 .resource-plan-avatars button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--blue) 13%, var(--bg));
 }
-.resource-project-people,
-.resource-project-hours > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .15rem;
-  margin-top: .2rem;
+
+.resource-project-overview table {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 44rem;
 }
-.resource-project-hours label {
-  margin: .25rem 0 0;
-  gap: .2rem;
+.resource-project-overview th,
+.resource-project-overview td {
+  min-width: 0;
+  padding: .35rem .2rem;
+  text-align: center;
+  vertical-align: middle;
+}
+.resource-project-overview th:first-child {
+  width: 9rem;
+  padding-inline: .5rem;
+  text-align: start;
+  z-index: 1;
+}
+.resource-project-overview :is(th, td):last-child {
+  width: 5.5rem;
+}
+.resource-project-overview td.resource-project-month {
+  padding: 0;
+}
+.resource-project-month-open {
+  display: flex;
+  width: 100%;
+  min-height: 2.1rem;
+  align-items: center;
+  justify-content: center;
+  gap: .22rem;
+  border: 0;
+  background: transparent;
+  font-size: .78rem;
+  color: var(--text);
+  cursor: pointer;
+}
+.resource-project-month-open:hover {
+  background: var(--hover);
+}
+.resource-project-month-open[data-status="empty"] {
+  color: var(--muted);
+}
+:is(.resource-project-month-open, .resource-project-legend span)[data-status="ok"] svg {
+  color: var(--ok);
+}
+:is(.resource-project-month-open, .resource-project-legend span)[data-status="warn"] svg {
+  color: var(--warn);
+}
+:is(.resource-project-month-open, .resource-project-legend span)[data-status="over"] svg {
+  color: var(--danger);
+}
+.resource-project-legend,
+.resource-project-legend span {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+}
+.resource-project-legend {
+  flex-wrap: wrap;
+  gap: .7rem;
+  color: var(--muted);
   font-size: .8rem;
 }
-.resource-project-hours input {
-  min-width: 5rem;
-  max-width: 6rem;
-  padding: .25rem .35rem;
+.resource-project-detail {
+  display: grid;
+  gap: 1rem;
 }
-.resource-project-member {
-  display: inline-flex;
-  gap: .2rem;
-  font-size: .75rem;
-  white-space: nowrap;
+.resource-project-detail h3,
+.resource-project-detail p,
+.resource-project-detail ul {
+  margin: 0;
+}
+.resource-project-detail table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.resource-project-detail :is(th, td) {
+  padding: .4rem .25rem;
+  border-block-end: 1px solid var(--border);
+  text-align: end;
+}
+.resource-project-detail th:first-child {
+  text-align: start;
+}
+.resource-project-detail ul {
+  padding: 0;
+  list-style: none;
+}
+.resource-project-detail li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: .55rem;
+  align-items: center;
+  padding: .4rem .25rem;
+  border-block-end: 1px solid var(--border);
+}
+.resource-project-detail li small {
+  display: block;
+  color: var(--muted);
+}
+.modal .resource-project-create {
+  align-items: end;
 }

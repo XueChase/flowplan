@@ -1436,7 +1436,7 @@ export default function WorkspaceApp({
       const pid = currentId.current;
       // A database's records: only what changed since the last answer
       // (components/page-rows.ts).
-      const p = await apiIfChanged<PageData>(pageRequest(pid, dataRef.current));
+      const p = await apiIfChanged<PageData>(pageRequest(pid, dataRef.current, !parsePageLocation(location.hash)?.rowId));
       if (pid === currentId.current && version === navigationVersion.current && !navigationPending.current && count >= dataShown.current) {
         dataShown.current = count;
         setData((before) => withPageRows(p, before));
@@ -1503,8 +1503,8 @@ export default function WorkspaceApp({
       // as a visit; later reloads of the same page do not.
       const first = dataRef.current?.page.id !== pid;
       const p = first
-        ? await api<PageData>(pageRequest(pid, null), undefined, { "X-Flowplan-Visit": "1" })
-        : await apiIfChanged<PageData>(pageRequest(pid, dataRef.current));
+        ? await api<PageData>(pageRequest(pid, null, !parsePageLocation(location.hash)?.rowId), undefined, { "X-Flowplan-Visit": "1" })
+        : await apiIfChanged<PageData>(pageRequest(pid, dataRef.current, !parsePageLocation(location.hash)?.rowId));
       if (
         pid === currentId.current &&
         version === navigationVersion.current &&
@@ -2309,7 +2309,7 @@ export default function WorkspaceApp({
         // A kept copy shown meanwhile gets only what changed since it.
         const kept = keptShown ? dataRef.current : null;
         const p = withPageRows(
-          await api<PageData>(pageRequest(id, kept), undefined, {
+          await api<PageData>(pageRequest(id, kept, !target?.rowId), undefined, {
             "X-Flowplan-Visit": "1",
           }),
           kept,

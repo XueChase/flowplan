@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { estimateProjectCosts } from "../lib/resource-contracts";
+import { bundledHolidayCalendars } from "../lib/holiday-calendar-seed";
+
+const project = { id: "p1", name: "Delivery", contractNumber: "C1" };
+
+test("project cost prices only its allocations against effective-dated rates", () => {
+  const dates = { start: "2026-01-05", end: "2026-01-06", hours: 16 };
+  const rows = [
+    { cells: { ...dates, title: "Delivery", person: "ada" } },
+    { cells: { ...dates, title: "Other", person: "ada" } },
+    { cells: { ...dates, title: "Delivery", person: "sam" } },
+  ];
+  const rates = [
+    { personId: "ada", effectiveOn: "2026-01-01", centsPerDay: 100_000 },
+    { personId: "ada", effectiveOn: "2026-01-06", centsPerDay: 120_000 },
+    { personId: "sam", effectiveOn: "2026-01-06", centsPerDay: 0 },
+  ];
+  const cost = estimateProjectCosts(rows, [project], rates).get(project.name)?.people;
+  assert.deepEqual(cost?.get("ada"), { hours: 16, cents: 220_000, unratedHours: 0 });
+  assert.deepEqual(cost?.get("sam"), { hours: 16, cents: 0, unratedHours: 8 });
+});
+
+test("holiday and make-up dates control which rate applies to planned hours", () => {
+  const calendar = bundledHolidayCalendars.find(({ year }) => year === 2026);
+  assert.ok(calendar);
+  const rows = [{ cells: { title: "Delivery", person: "ada", start: "2026-01-01", end: "2026-01-04", hours: 8 } }];
+  const rates = [
+    { personId: "ada", effectiveOn: "2026-01-01", centsPerDay: 100_000 },
+    { personId: "ada", effectiveOn: "2026-01-04", centsPerDay: 140_000 },
+  ];
+  assert.deepEqual(estimateProjectCosts(rows, [project], rates, [calendar]).get(project.name)?.people.get("ada"),
+    { hours: 8, cents: 140_000, unratedHours: 0 });
+});
+
+test("resource contracts are private and projects appear in the shared resource plan", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "aboard-contracts-"));
+  process.env.FLOWPLAN_DATA_DIR = dir;
+  try {
+    const { id, run } = await import("../lib/db");
+    const { createWorkspace } = await import("../lib/seed");
+    const { bootstrap, command, pageData, resourcePlanData } = await import("../lib/api");
+    const admin = { id: id(), name: "Admin", email: "admin@example.test", groups: [], isAdmin: true, disabled: 0, created_at: "" };
+    await run("INSERT INTO users(id,subject,name,email) VALUES(?,?,?,?)", admin.id, admin.id, admin.name, admin.email);
+    const workspaceId = await createWorkspace(admin.id, "Contracts");
+    const spaceId = (await bootstrap(admin, workspaceId)).spaces[0].id;
+    const { id: pageId } = await command(admin, {
+      action: "page.create", workspaceId, spaceId, title: "Resource plan", kind: "database", starterTemplate: "resourcePlan",
+    }) as { id: string };
+    const post = (input: Record<string, unknown>) => command(admin, { pageId, ...input });
+    const contract = { number: "C1", customer: "Customer", amountCents: 2_000_000 };
+    await post({ action: "admin.resourceContracts.create", contract });
+    await assert.rejects(post({ action: "admin.resourceContracts.create", contract }), /already in use/);
+    await post({ action: "admin.resourceContracts.project", project: { name: "Delivery", contractNumber: "C1", number: "prj-001" } });
+    await assert.rejects(post({ action: "admin.resourceContracts.project", project: {
+      name: "Duplicate code", contractNumber: "C1", number: "PRJ-001",
+    } }), { status: 409 });
+    const legacyId = id();
+    await run("INSERT INTO resource_contract_entries(page_id,kind,entry_key,value) VALUES(?,'project',?,?)",
+      pageId, "Legacy", JSON.stringify({ id: legacyId, name: "Legacy", contractNumber: "C1" }));
+    const before = await post({ action: "admin.resourceContracts.read" });
+    assert.match(JSON.stringify(before), /"number":"ABP-/);
+    await post({ action: "admin.resourceContracts.projectNumber", project: { projectId: legacyId, number: "prj-002" } });
+    await assert.rejects(post({ action: "admin.resourceContracts.projectNumber", project: { projectId: legacyId, number: "PRJ-003" } }), { status: 409 });
+    const linked = await post({ action: "admin.resourceContracts.rate", rate: { personId: admin.id, effectiveOn: "2026-01-01", centsPerDay: 12_345 } });
+    assert.match(JSON.stringify(linked), /12345/);
+    assert.match(JSON.stringify(linked), /"number":"PRJ-001"/);
+    assert.match(JSON.stringify(linked), /"number":"PRJ-002"/);
+    assert.doesNotMatch(JSON.stringify(linked), /Duplicate code/);
+    await post({ action: "row.create", cells: {
+      title: "Delivery", person: admin.id, start: "2027-01-01", end: "2027-01-31", hours: 16,
+    } });
+    const overview = await pageData(admin, pageId, { rows: "window", resourceOverview: true });
+    assert.match(JSON.stringify(overview), /"resourceOverview":/);
+    assert.match(JSON.stringify(overview), /"rows":\[\]/);
+    const january = await resourcePlanData(admin, pageId, new URLSearchParams({ year: "2027" }));
+    assert.ok("plan" in january);
+    assert.equal(january.count, 1);
+    assert.equal(january.plan.projects[0][1][0].hours, 16);
+    const filtered = await resourcePlanData(admin, pageId, new URLSearchParams({ year: "2027", query: "no matching project" }));
+    assert.ok("plan" in filtered);
+    assert.equal(filtered.count, 0);
+    const details = await resourcePlanData(admin, pageId, new URLSearchParams({ year: "2027", mode: "details" }));
+    assert.ok("rows" in details);
+    assert.equal(details.rows.length, 1);
+    const finance = await post({ action: "admin.resourceContracts.read" }) as import("../lib/resource-contracts").ContractManagement;
+    assert.equal(finance.costs?.find(([name]) => name === "Delivery")?.[1].people[0][1].cents, 24_690);
+    const member = { ...admin, isAdmin: false };
+    await assert.rejects(command(member, { action: "admin.resourceContracts.read", pageId }), { status: 403 });
+    const page = await pageData(member, pageId);
+    assert.match(JSON.stringify(page), /"contractProjectNames":\["Delivery","Legacy"\]/);
+    assert.doesNotMatch(JSON.stringify(page), /12345|PRJ-001|PRJ-002|"amountCents"|"contractNumber"/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

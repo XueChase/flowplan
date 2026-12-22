@@ -100,7 +100,7 @@ export function prefetchPage(pageId: string) {
   context.preload?.(info.kind);
   // Workflow pages are not kept for offline use: only their code loads ahead.
   if (info.kind === "workflow") return;
-  enqueue({ key: pageKey(pageId), url: pageRequest(pageId, null), policy: context.policy, version: info.version });
+  enqueue({ key: pageKey(pageId), url: pageRequest(pageId, null, true), policy: context.policy, version: info.version });
 }
 
 export function prefetchRecord(pageId: string, rowId: string) {

@@ -79,9 +79,9 @@ export function mergeDelta(rows: readonly Row[], delta: RowsDelta, pageId: strin
 
 // The request for a page: the app's records, and only what changed when
 // the tab has this database's records with a cursor (not in windows).
-export function pageRequest(pageId: string, previous: AppRows | null | undefined) {
+export function pageRequest(pageId: string, previous: AppRows | null | undefined, overview = false) {
   const since = previous && previous.page.id === pageId && previous.rowsCursor && !previous.rowsPaged ? previous.rowsCursor : null;
-  return `/api/pages/${pageId}?rows=window${since ? `&rowsSince=${encodeURIComponent(since)}` : ""}`;
+  return `/api/pages/${pageId}?rows=window${overview ? "&resourceOverview=1" : ""}${since ? `&rowsSince=${encodeURIComponent(since)}` : ""}`;
 }
 
 // The page's answer as the views use it: records whole, a delta merged

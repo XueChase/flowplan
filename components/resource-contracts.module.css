@@ -1,0 +1,223 @@
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.body p, .body h3, .metrics, .people, .people dd {
+  margin: 0;
+}
+
+.body p, .body small, .metrics dt {
+  color: var(--muted);
+}
+
+.toolbar, .form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.form {
+  align-items: flex-end;
+}
+
+.toolbar h3, .toolbar :global(.fp-select), .scope, .form label {
+  flex: 1 1 130px;
+  min-width: 0;
+}
+
+.form label {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.form input, .form :global(.fp-select), .toolbar :global(.fp-select) {
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.body :is(.form, .toolbar) :is(input, :global(.fp-select), button:global(.button)) {
+  box-sizing: border-box;
+  height: 2.5rem;
+  min-height: 2.5rem;
+  margin-block: 0;
+}
+
+.body :is(.form, .toolbar) button:global(.button) {
+  padding-block: 0;
+}
+
+.panel, .metrics, .project {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 12px;
+}
+
+.panel {
+  display: grid;
+  gap: 10px;
+}
+
+.rates {
+  margin: 0;
+  max-height: 140px;
+  overflow: auto;
+  padding-inline-start: 20px;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.metrics dd {
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.body small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.project summary {
+  cursor: pointer;
+}
+
+.project summary span {
+  float: inline-end;
+  color: var(--muted);
+}
+
+.people > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.people dd {
+  text-align: end;
+}
+
+@media (max-width: 560px) {
+  .metrics {
+    grid-template-columns: 1fr;
+  }
+}
+
+.inline {
+  margin-block-start: 16px;
+}
+
+.overviewCard {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.overviewHeader {
+  padding: 12px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.overviewHeader .actions button {
+  height: 2.125rem;
+  min-height: 2.125rem;
+}
+
+.overview {
+  overflow: auto;
+  border-block-start: 1px solid var(--border);
+  border-end-start-radius: 9px;
+  border-end-end-radius: 9px;
+}
+
+.overview table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.overview th, .overview td {
+  padding: 8px 12px;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.overview thead {
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.overview tbody tr {
+  border-top: 1px solid var(--border);
+}
+
+.overview tr[data-selected] {
+  background: var(--blue-light);
+}
+
+.contractLink {
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.negative {
+  color: var(--danger);
+}
+
+.overview :is(th, td):nth-child(n + 3) {
+  text-align: end;
+}
+
+@media (max-width: 560px) {
+  .scope {
+    flex-basis: 100%;
+  }
+}
+
+.rateForm {
+  align-items: flex-start;
+}
+
+.rateForm label {
+  line-height: 18px;
+}
+
+.body .rateForm > button:global(.button) {
+  margin-block-start: 22px;
+}
+
+.body .projectNumber {
+  margin-block: 8px;
+  overflow-wrap: anywhere;
+  font-size: .85rem;
+}
+
+.body .projectCode {
+  display: inline;
+  overflow-wrap: anywhere;
+}

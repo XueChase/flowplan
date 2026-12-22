@@ -27,8 +27,9 @@ import { NextTicketNumber, TicketTakeover, useTicketPreview, type TakeoverChoice
 import { importTicketNumbers } from "@/lib/import-mapping";
 import { parentField, treeOrder } from "@/lib/subtasks";
 import { LOCALE_TAG } from "@/lib/locale-tag";
-import { useT } from "./i18n";
-import { findMonthlyAllocation, initialResourcePlanYear, isResourcePlan, resourcePlanMonth, resourcePlanRowsForYear, resourcePlanTimeline } from "@/lib/resource-plan";
+import { useLocale, useT } from "./i18n";
+import { expandRow } from "./page-rows";
+import { findMonthlyAllocation, type ResourcePlanOverview, initialResourcePlanYear, isResourcePlan, resourcePlanMonth, resourcePlanRowsForYear, resourcePlanTimeline } from "@/lib/resource-plan";
 import { ResourcePlanSummary } from "./resource-plan-summary";
 import { confirmAsk, confirmDanger } from "./confirm-dialog";
 import { Select } from "./select";
@@ -372,6 +373,10 @@ import { downloadExport } from "./export-download";
 // view carries the icon tabs.
 const IconChoice = dynamic(() => loadView(() => import("./icon-choice").then((m) => ({ default: m.IconChoice }))), { ssr: false });
 export type DatabaseData = {
+  contractProjectNames?: string[];
+  canManageContracts?: boolean;
+  resourceOverview?: ResourcePlanOverview;
+  resourceRevision?: string;
   holidayCalendars?: import("@/lib/holiday-calendar-schema").HolidayCalendarYear[];
   images?: PageImage[];
   relationPairs?: RelationPair[];
@@ -577,7 +582,7 @@ export default function DatabaseView(props: DatabaseViewProps) {
 }
 type DatabaseViewProps = Parameters<typeof DatabaseViewBody>[0];
 function DatabaseViewBody({
-  data,
+  data: inputData,
   page,
   userId,
   onRefresh,
@@ -655,12 +660,25 @@ function DatabaseViewBody({
   onError: (s: string) => void;
 }) {
   const t = useT();
-  const showResourcePlan = !compact && routeNavigation && isResourcePlan(data.database);
+  const locale = useLocale();
+  const chinese = locale === "zh" || locale === "zh-Hant";
+  const showResourcePlan = !compact && routeNavigation && isResourcePlan(inputData.database);
+  const initialOverview = inputData.resourceOverview;
+  const resourceRevision = inputData.resourceRevision;
+  const [resourceRows, setResourceRows] = useState<{ key: string; rows: Row[] } | null>(null);
+  const [queriedOverview, setQueriedOverview] = useState<{ key: string; overview: ResourcePlanOverview } | null>(null);
+  const [resourceGroupLimit, setResourceGroupLimit] = useState(RESOURCE_GROUP_STEP);
+  const [resourceDetails, setResourceDetails] = useState<{ pageId: string; open: boolean } | null>(null);
   const [resourceYear, setResourceYear] = useState<{ pageId: string; year: number } | null>(null);
   const planYear = useMemo(() => {
     if (!showResourcePlan) return null;
-    return resourceYear?.pageId === page.id ? resourceYear.year : initialResourcePlanYear(data.rows, new Date().getFullYear());
-  }, [showResourcePlan, resourceYear, page.id, data.rows]);
+    return resourceYear?.pageId === page.id ? resourceYear.year : initialOverview?.year ?? initialResourcePlanYear(inputData.rows, new Date().getFullYear());
+  }, [showResourcePlan, resourceYear, page.id, initialOverview?.year, inputData.rows]);
+  const resourceRowsKey = JSON.stringify([page.id, planYear, resourceRevision]);
+  const fetchedRows = resourceRows?.key === resourceRowsKey ? resourceRows.rows : undefined;
+  const data = useMemo(() => initialOverview && fetchedRows
+    ? { ...inputData, rows: fetchedRows }
+    : inputData, [inputData, initialOverview, fetchedRows]);
   const planningRows = useMemo(
     () => planYear === null ? data.rows : resourcePlanRowsForYear(data.rows, planYear),
     [data.rows, planYear],
@@ -1325,6 +1343,7 @@ function DatabaseViewBody({
   useEffect(() => {
     setRowLimit(ROW_STEP);
     setGroupLimits({});
+    setResourceGroupLimit(RESOURCE_GROUP_STEP);
   }, [viewId, appliedQuery]);
   const filterNow = useFilterClock(
     hasRelativeFilters(effectiveFilterGroup(view)) ||
@@ -1348,6 +1367,40 @@ function DatabaseViewBody({
   });
   // Drawn in steps of ROW_STEP; a window is drawn whole (the next one
   // loads on scrolling).
+  const deferResourceDetails = showResourcePlan && view.type === "table" && (!!initialOverview || data.rows.length > ROW_STEP);
+  const showResourceDetails = !deferResourceDetails || (resourceDetails?.pageId === page.id && resourceDetails.open);
+  const resourceEndpoint = `/api/pages/${page.id}/resource-plan`;
+  const overviewKey = JSON.stringify([resourceRowsKey, view.id, appliedQuery, filterNow]);
+  const useInitialOverview = initialOverview?.year === planYear && initialOverview?.viewId === view.id && !appliedQuery &&
+    !hasRelativeFilters(effectiveFilterGroup(view));
+  const activeOverview = useInitialOverview ? initialOverview
+    : queriedOverview?.key === overviewKey ? queriedOverview.overview : undefined;
+  const loadResourceDetails = !!initialOverview && (showResourceDetails || !!record || !!rowId);
+  useEffect(() => {
+    if (!initialOverview || planYear === null || useInitialOverview) return;
+    let active = true;
+    void api<ResourcePlanOverview>(`${resourceEndpoint}?${new URLSearchParams({
+      year: String(planYear), view: view.id, query: appliedQuery, now: String(filterNow),
+    })}`).then((overview) => {
+      if (active) setQueriedOverview({ key: overviewKey, overview });
+    }).catch((error: Error) => { if (active) onError(error.message); });
+    return () => { active = false; };
+  }, [initialOverview, planYear, useInitialOverview, resourceEndpoint, view.id, appliedQuery, filterNow, overviewKey, onError]);
+  useEffect(() => {
+    if (!loadResourceDetails || planYear === null || fetchedRows) return;
+    let active = true;
+    void api<{ rows: Record<string, unknown>[]; role?: string }>(`${resourceEndpoint}?year=${planYear}&mode=details`)
+      .then(({ rows, role }) => {
+        if (active) setResourceRows({ key: resourceRowsKey, rows: rows.map((row) => expandRow(row, page.id, role)) });
+      }).catch((error: Error) => { if (active) onError(error.message); });
+    return () => { active = false; };
+  }, [loadResourceDetails, planYear, fetchedRows, resourceEndpoint, resourceRowsKey, page.id, onError]);
+  const loadPlanMonth = initialOverview && planYear !== null ? async (project: string, month: number) => {
+    const rows = await api<{ rows: Record<string, unknown>[] }>(`${resourceEndpoint}?${new URLSearchParams({
+      year: String(planYear), mode: "month", start: resourcePlanMonth(planYear, month).start, project,
+    })}`);
+    return rows.rows.map((row) => expandRow(row, page.id, data.role));
+  } : undefined;
   const rowLimit = paging.window ? Number.MAX_SAFE_INTEGER : rowSteps;
   const shown = useMemo(
     () =>
@@ -1923,6 +1976,14 @@ function DatabaseViewBody({
   }
   const allGroups = databaseGroups(shown, groupField, related, members);
   const groups = configuredGroups(allGroups, view);
+  const renderedTableGroups = deferResourceDetails ? groups.slice(0, resourceGroupLimit) : groups;
+  const remainingTableGroups = groups.length - renderedTableGroups.length;
+  const moreTableGroups = () => (
+    <button className="button compact" type="button" onClick={() => setResourceGroupLimit((count) => count + RESOURCE_GROUP_STEP)}>
+      {chinese ? `显示更多分组（剩余 ${remainingTableGroups} 组）`
+        : t(`Weitere Gruppen anzeigen (${remainingTableGroups} übrig)`, `Show more groups (${remainingTableGroups} remaining)`)}
+    </button>
+  );
   const grouped = !!groupField && ["table", "list"].includes(view.type);
   const groupSettings = view.groupSettings || {
     hideEmpty: view.type !== "board",
@@ -2345,6 +2406,9 @@ function DatabaseViewBody({
     const body = { pageId: page.id, ...sent };
     return mutate(key ? keyed(body, key) : body);
   };
+  const manageContracts = useCallback(async (command: Record<string, unknown>) =>
+    await mutate({ pageId: page.id, ...command }, { refresh: command.action === "admin.resourceContracts.project" }) as import("@/lib/resource-contracts").ContractManagement,
+    [mutate, page.id]);
   const act = async (b: Record<string, unknown>) => {
     try {
       return await rowChange(b, sendCommand);
@@ -4862,7 +4926,7 @@ function DatabaseViewBody({
           </div>
         )}
         {groupedCards
-          ? groups
+          ? renderedTableGroups
               .filter((g) => g.rows.length || !groupSettings.hideEmpty)
               .map((g) => {
                 const folded = phoneFolds.folded(g.key);
@@ -4895,6 +4959,7 @@ function DatabaseViewBody({
               {paging.window && shownCount > data.rows.length && <MoreRows auto remaining={shownCount - data.rows.length} onMore={() => void paging.loadMore()} />}
             </>
           )}
+        {groupedCards && remainingTableGroups > 0 && moreTableGroups()}
         {phoneQuickAdd()}
         {selection.size > 0 && (
           <PhoneSelectBar
@@ -5156,6 +5221,13 @@ function DatabaseViewBody({
           rows={shown}
           allRows={data.rows}
           holidayCalendars={data.holidayCalendars}
+          contractProjectNames={data.contractProjectNames}
+          onContractCommand={data.canManageContracts && editable ? manageContracts : undefined}
+          overview={activeOverview}
+          revision={resourceRevision}
+          loadMonth={loadPlanMonth}
+          onError={onError}
+          loading={!!initialOverview && !activeOverview}
           year={planYear}
           onYear={(year) => setResourceYear({ pageId: page.id, year })}
           members={members}
@@ -5165,11 +5237,13 @@ function DatabaseViewBody({
           onAllocate={editable && fields.some((field) => field.id === "end" && field.type === "date") &&
             ["title", "person", "hours", "start", "week", "end"].every((id) => !data.readOnlyFields?.includes(id))
             ? async (allocation) => {
-              const existing = findMonthlyAllocation(rowsNow.current, allocation);
+              const matches = loadPlanMonth ? await loadPlanMonth(allocation.project, allocation.month) : rowsNow.current;
+              const existing = findMonthlyAllocation(matches, allocation);
               if (existing) return !!(await act({
                 action: "row.update",
                 rowId: existing.id,
                 version: existing.version,
+                base: patchBase(existing.cells, { hours: allocation.hours }),
                 cells: { hours: allocation.hours },
               }));
               const { start, end } = resourcePlanMonth(allocation.year, allocation.month);
@@ -5429,7 +5503,19 @@ function DatabaseViewBody({
         }}
         onError={onError}
       />
-      {grouped && !compact && !phoneCards && (
+      {deferResourceDetails && <div className="resource-plan-detail-toggle">
+        <button className="button" type="button" aria-expanded={showResourceDetails}
+          onClick={() => {
+            if (showResourceDetails) setResourceGroupLimit(RESOURCE_GROUP_STEP);
+            setResourceDetails({ pageId: page.id, open: !showResourceDetails });
+          }}>
+          {showResourceDetails ? <CaretDown size={15} aria-hidden /> : <CaretRight size={15} aria-hidden />}
+          {showResourceDetails ? (chinese ? "收起排期明细" : t("Planungsdetails ausblenden", "Hide allocation details"))
+            : (chinese ? "展开排期明细" : t("Planungsdetails anzeigen", "Show allocation details"))}
+          <span className="muted">{activeOverview?.count ?? shown.length}</span>
+        </button>
+      </div>}
+      {showResourceDetails && grouped && !compact && !phoneCards && (
         <div className="group-view-toolbar">
           <span>
             {groups.length} {t("Gruppen ·", "Groups ·")}{" "}{shown.length} {t("Einträge", "records")}
@@ -5466,7 +5552,10 @@ function DatabaseViewBody({
           transition runs the browser hit-tests past every element taking
           part in it – a new view taking part would lose the clicks and
           taps of its first 100–200 ms to the .database around it (#338). */}
-      <ViewTransition key={view.id} enter="none" exit="db-view-out" default="none">
+      {showResourceDetails && initialOverview && !fetchedRows && <p role="status" className="muted">
+        {chinese ? "正在加载排期明细…" : t("Planungsdetails werden geladen …", "Loading allocation details…")}
+      </p>}
+      {showResourceDetails && (!initialOverview || fetchedRows) && <ViewTransition key={view.id} enter="none" exit="db-view-out" default="none">
       <>
       {phoneCards && phoneList()}
       {phoneTableView && !phoneCards && phoneQuickAdd()}
@@ -5707,22 +5796,27 @@ function DatabaseViewBody({
               </tr>
             </thead>
             {grouped ? (
-              groups.map((g) => (
-                <tbody key={g.key} aria-label={t(`Gruppe ${g.label}`, `Group ${g.label}`)}>
-                  <tr className="database-group-row">
-                    <th
-                      colSpan={Math.max(
-                        1,
-                        visibleFields.length + (editable ? 2 : 0),
-                      )}
-                    >
-                      {groupHeader(g)}
-                    </th>
-                  </tr>
-                  {!collapsed(g.key) &&
-                    nestedRows(g, (r, key) => tableRow(r, key), true)}
-                </tbody>
-              ))
+              <>
+                {renderedTableGroups.map((g) => (
+                  <tbody key={g.key} aria-label={t(`Gruppe ${g.label}`, `Group ${g.label}`)}>
+                    <tr className="database-group-row">
+                      <th
+                        colSpan={Math.max(
+                          1,
+                          visibleFields.length + (editable ? 2 : 0),
+                        )}
+                      >
+                        {groupHeader(g)}
+                      </th>
+                    </tr>
+                    {!collapsed(g.key) &&
+                      nestedRows(g, (r, key) => tableRow(r, key), true)}
+                  </tbody>
+                ))}
+                {remainingTableGroups > 0 && <tbody><tr>
+                  <td colSpan={Math.max(1, visibleFields.length + (editable ? 2 : 0))}>{moreTableGroups()}</td>
+                </tr></tbody>}
+              </>
             ) : (
               <tbody>
                 {treeParent
@@ -6380,7 +6474,7 @@ function DatabaseViewBody({
         </div>
       )}
       </>
-      </ViewTransition>
+      </ViewTransition>}
       </>)}
       <input
         type="file"
@@ -9241,6 +9335,7 @@ function DatabaseViewBody({
 // Rows drawn at once; more follow on scrolling or with the button, so a
 // database with thousands of entries opens as fast as a small one.
 const ROW_STEP = 100;
+const RESOURCE_GROUP_STEP = 4;
 function MoreRows({
   remaining,
   onMore,

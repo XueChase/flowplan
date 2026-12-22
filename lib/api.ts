@@ -245,8 +245,11 @@ import {
 } from "./page-covers";
 import { NOTIFICATION_FIELDS, NOTIFICATION_FIELD_VALUES, notificationFields } from "./notification-fields";
 import { inboxNotifications, notificationBulk, unreadNotifications } from "./notification-inbox";
-import { appRows, presentRows } from "./row-delta";
-import { isResourcePlan } from "./resource-plan";
+import { appRows, presentRows, rowsCursor, slimRow } from "./row-delta";
+import { annualResourcePlan, initialResourcePlanYear, isResourcePlan, packAnnualResourcePlan, resourcePlanRowsForYear, type ResourcePlanOverview } from "./resource-plan";
+import { estimateProjectCosts } from "./resource-contracts";
+import { queryRows } from "./database";
+import { assignProjectNumber, contractFinance, contractProjects, linkContractProject, numberedContractProjects, saveResourceContract, saveResourceRate } from "./resource-contract-store";
 import {
   moveRow,
   maintainRowOrders,
@@ -767,7 +770,7 @@ async function pageTemplatePayload(user: Identity, p: Page): Promise<string> {
 // `rowsSince` only what changed since that cursor; "window": above the
 // threshold none at all, the view loads them in windows (lib/row-window.ts).
 // Without it, every visible record in the API's shape.
-export type PageRowsOptions = { rows?: "slim" | "window"; rowsSince?: string };
+export type PageRowsOptions = { rows?: "slim" | "window"; rowsSince?: string; resourceOverview?: boolean };
 export async function pageData(user: Identity, pid: string, options: { presence?: boolean; renew?: boolean } & PageRowsOptions = {}) {
   const data = await pageContent(user, pid, options);
   // Tags and property values (#70); none behind a journal PIN or for
@@ -798,6 +801,56 @@ export async function pageData(user: Identity, pid: string, options: { presence?
   // so the bar opens in the right state without a jump.
   return properties ? { ...data, ...records, ...draft, ...shielded, properties, propertiesCollapsed: await propertiesCollapsed(user, data.page.id) } : { ...data, ...records, ...draft, ...shielded };
 }
+async function summarizeResourcePlan(
+  user: Identity, page: Page, data: Database, fields: Field[], relations: Awaited<ReturnType<typeof relatedForView>>,
+  viewId?: string, requestedYear?: number, query = "", filterClock?: number,
+): Promise<ResourcePlanOverview> {
+  // Preview text participates in free-text search, just like the detail view.
+  const allRows = await rows(page.id);
+  const visible = query ? await presentRows(user, page, allRows) : await visibleRows(user, page, allRows);
+  const year = requestedYear ?? initialResourcePlanYear(visible, new Date().getFullYear());
+  const view = data.views.find((item) => item.id === viewId) ?? data.views.find((item) => item.default) ?? data.views[0];
+  const candidates = resourcePlanRowsForYear(visible, year);
+  const guest = !!(await one("SELECT 1 FROM workspace_guests WHERE workspace_id=? AND user_id=?", page.workspace_id, user.id));
+  const members = (await workspaceMembers(user, page.workspace_id, guest)).members;
+  const subset = queryRows(candidates, fields, view,
+    query, { ...relations.related, [page.id]: visible }, relations.relatedSchemas, new Date(filterClock ?? Date.now()),
+    { members, sprints: data.settings?.sprints, me: user.id });
+  return {
+    year, viewId: view.id, query, count: subset.length,
+    names: [...new Set(visible.flatMap(({ cells }) => typeof cells.title === "string" && cells.title.trim() ? [cells.title.trim()] : []))],
+    plan: packAnnualResourcePlan(annualResourcePlan(subset, year, data.settings?.resourcePlan?.roles, await savedHolidayCalendars())),
+  };
+}
+
+export async function resourcePlanData(user: Identity, pageId: string, input: URLSearchParams) {
+  const page = await requirePage(user, pageId);
+  await requireUnlocked(user, page);
+  if (await isEncryptedPage(page)) throw new HttpError(404, "Resource plan unavailable.");
+  const data = await database(pageId);
+  if (!isResourcePlan(data)) throw new HttpError(404, "Resource plan unavailable.");
+  const year = z.coerce.number().int().min(1).max(9998).parse(input.get("year"));
+  const mode = input.get("mode");
+  if (!["details", "month", null].includes(mode)) throw new HttpError(400, "Unknown resource plan view.");
+  const role = await pageRole(user, page);
+  if (mode === "details" || mode === "month") {
+    const allRows = resourcePlanRowsForYear(await rows(pageId), year);
+    if (mode === "month") {
+      const selected = await visibleRows(user, page, allRows);
+      const start = z.iso.date().parse(input.get("start"));
+      const project = z.string().max(200).parse(input.get("project"));
+      return { rows: selected.filter(({ cells }) => typeof cells.title === "string" && cells.title.trim() === project &&
+        (cells.start ?? cells.week) === start).map((row) => slimRow(row as Row & Record<string, unknown>, role)) };
+    }
+    return { rows: (await presentRows(user, page, allRows)).map((row) => slimRow(row as Row & Record<string, unknown>, role)), role };
+  }
+  const fields = await visibleFields(user, page, data.fields);
+  const relations = await relatedForView(user, page);
+  const filterClock = input.get("now") ? z.coerce.number().int().min(0).max(8.64e15).parse(input.get("now")) : undefined;
+  return await summarizeResourcePlan(user, page, data, fields, relations,
+    input.get("view") ?? undefined, year, (input.get("query") ?? "").slice(0, 300), filterClock);
+}
+
 async function pageContent(user: Identity, pid: string, options: { presence?: boolean } & PageRowsOptions = {}) {
   const p = await requirePage(user, pid);
   const role = await pageRole(user, p);
@@ -876,15 +929,18 @@ async function pageContent(user: Identity, pid: string, options: { presence?: bo
   if (p.kind === "database") {
     const data = await database(pid);
     const resourcePlan = isResourcePlan(data);
+    const fields = await visibleFields(user, p, data.fields);
     // This database's own rows are already in rows (the client adds them);
     // of related databases only what the view needs (#383).
-    const { ownRows, ...relations } = await relatedForView(user, p);
+    const viewRelations = await relatedForView(user, p);
+    const { ownRows, ...relations } = viewRelations;
     // Each record carries the viewer's role; hidden ones are left out.
     // `content` stays: saving a record document keeps the text there as
     // well, and API callers (and the browser specs) read it. The app's
     // records are slim, a delta or a window (lib/row-delta.ts).
     // (Typed as the API's answer: the app's answer only goes out as JSON.)
-    const records = options.rows
+    const overview = resourcePlan && options.resourceOverview;
+    const records = overview ? { rows: [] } : options.rows
       ? ((await appRows(user, p, role, { rows: options.rows, rowsSince: options.rowsSince, ownRows: ownRows || resourcePlan, hidden: hidden as Set<string> }, () => rows(pid))) as unknown as { rows: Awaited<ReturnType<typeof presentRows<Row>>> })
       : { rows: await presentRows(user, p, await rows(pid)) };
     return {
@@ -899,8 +955,16 @@ async function pageContent(user: Identity, pid: string, options: { presence?: bo
       present,
       backlinks,
       // Properties hidden from this person are left out (lib/field-access.ts).
-      ...(resourcePlan ? { holidayCalendars: await savedHolidayCalendars() } : {}),
-      database: { ...data, fields: await visibleFields(user, p, data.fields) },
+      ...(resourcePlan ? {
+        ...(overview ? {
+          resourceOverview: await summarizeResourcePlan(user, p, data, fields, viewRelations),
+          resourceRevision: await rowsCursor(user, p, role),
+        } : {}),
+        holidayCalendars: await savedHolidayCalendars(),
+        contractProjectNames: (await contractProjects(pid)).map(({ name }) => name),
+        canManageContracts: user.isAdmin && !user.demo && !user.apiScope && (role === "owner" || role === "editor"),
+      } : {}),
+      database: { ...data, fields },
       // Visible properties this person may not change.
       readOnlyFields: await readOnlyFieldIds(user, p, data.fields),
       relationPairs: await relationPairs(pid),
@@ -4031,6 +4095,32 @@ async function runCommand(
       case "row.trash.restore":
         result = await restoreTrashedRow(user, b);
         break;
+      case "admin.resourceContracts.read":
+      case "admin.resourceContracts.create":
+      case "admin.resourceContracts.update":
+      case "admin.resourceContracts.project":
+      case "admin.resourceContracts.projectNumber":
+      case "admin.resourceContracts.rate": {
+        requireAdmin(user);
+        const p = await write();
+        if (!isResourcePlan(await database(p.id))) throw new HttpError(400, "A resource plan is required.");
+        if (action === "admin.resourceContracts.create" || action === "admin.resourceContracts.update")
+          await saveResourceContract(p.id, b.contract, action.endsWith(".update"));
+        if (action === "admin.resourceContracts.project") await linkContractProject(p.id, b.project);
+        if (action === "admin.resourceContracts.projectNumber") await assignProjectNumber(p.id, b.project);
+        if (action === "admin.resourceContracts.rate") await saveResourceRate(p.id, p.workspace_id, b.rate);
+        const finance = await contractFinance(p.id);
+        const projects = await numberedContractProjects(p.id);
+        const plan = await database(p.id);
+        const visible = await visibleFields(user, p, plan.fields);
+        const complete = (await hiddenRowIds(user, p)).size === 0 && plan.fields
+          .filter(({ id }) => ["title", "person", "hours", "start", "week", "end"].includes(id))
+          .every(({ id }) => visible.some((field) => field.id === id));
+        const costs = complete ? [...estimateProjectCosts(await visibleRows(user, p, await rows(p.id)), projects, finance.rates, await savedHolidayCalendars())]
+          .map(([name, cost]) => [name, { ...cost, people: [...cost.people] }] as const) : null;
+        result = { ...finance, projects, costs };
+        break;
+      }
       case "database.settings": {
         // Optional settings (done rule, workflow, automations, sprints …).
         const p = await write();
@@ -5545,6 +5635,7 @@ async function runCommand(
         "space.access",
         // Only reads what a template would bring (#653).
         "template.properties",
+        "admin.resourceContracts.read",
         // Only reads what moving pages into a database would change (#926).
         "pages.toRecordsPlan",
         // Written once per import (lib/settings-file.ts); a dry run changes nothing.

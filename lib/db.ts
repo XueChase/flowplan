@@ -313,6 +313,20 @@ function migrate(d: DatabaseSync) {
   d.exec(
     "CREATE TABLE IF NOT EXISTS instance_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)",
   );
+  d.exec(`CREATE TABLE IF NOT EXISTS resource_contract_entries(
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('contract','project','rate')),
+    entry_key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY(page_id,kind,entry_key)
+  )`);
+  d.exec(`CREATE TABLE IF NOT EXISTS resource_contract_project_numbers(
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL,
+    number TEXT NOT NULL,
+    PRIMARY KEY(page_id,project_id),
+    UNIQUE(page_id,number)
+  )`);
   // Personal saved searches per workspace.
   d.exec(`CREATE TABLE IF NOT EXISTS saved_searches(
     id TEXT PRIMARY KEY,
