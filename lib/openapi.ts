@@ -1,3 +1,4 @@
+import { holidayCalendarSchema, holidayYearSchema } from "./holiday-calendar-schema";
 // The OpenAPI 3.1 description of Flowplan's public HTTP API: what scripts,
 // n8n, Home Assistant and the generated SDKs (sdk/) call with a personal API
 // token. Built from the code where it exists as zod schemas (database
@@ -1367,6 +1368,13 @@ export const commandActions: ActionDoc[] = [
       repeat: repeatSchema.nullable(),
     }),
     result: okResult,
+  },
+  {
+    action: "admin.holidayCalendar.sync",
+    summary: "Download and retain the mainland China holiday calendar for one year",
+    description: "Requires an instance administrator's browser session. Synchronizing one year preserves other years. If neither source returns a complete annual calendar, returns 502 and keeps the saved data.",
+    input: z.object({ action: z.literal("admin.holidayCalendar.sync"), year: holidayYearSchema }),
+    result: holidayCalendarSchema.safeExtend({ syncedAt: z.iso.datetime() }),
   },
   {
     action: "database.settings",

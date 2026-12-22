@@ -3,7 +3,7 @@
 // options created by hand do.
 import type { Locale } from "./i18n";
 import { colorOptions } from "./option-colors";
-import { templateCatalog, type CatalogTemplate } from "./template-catalog";
+import { resourcePlanTemplate, templateCatalog, type CatalogTemplate } from "./template-catalog";
 import { templateCatalogEn } from "./template-catalog-en";
 
 const colored = new Map<Locale, Record<string, CatalogTemplate>>();
@@ -22,6 +22,13 @@ const withColors = (catalog: Record<string, CatalogTemplate>) =>
 
 export const catalogFor = (locale: Locale): Record<string, CatalogTemplate> => {
   let catalog = colored.get(locale);
-  if (!catalog) colored.set(locale, (catalog = withColors(locale === "de" ? templateCatalog : templateCatalogEn)));
+  if (!catalog) {
+    const base = locale === "de" ? templateCatalog : templateCatalogEn;
+    const localized = locale === "zh" || locale === "zh-Hant"
+      ? { ...base, resourcePlan: resourcePlanTemplate(locale) }
+      : base;
+    catalog = withColors(localized);
+    colored.set(locale, catalog);
+  }
   return catalog;
 };

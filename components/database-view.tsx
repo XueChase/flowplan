@@ -28,6 +28,8 @@ import { importTicketNumbers } from "@/lib/import-mapping";
 import { parentField, treeOrder } from "@/lib/subtasks";
 import { LOCALE_TAG } from "@/lib/locale-tag";
 import { useT } from "./i18n";
+import { findMonthlyAllocation, initialResourcePlanYear, isResourcePlan, resourcePlanMonth, resourcePlanRowsForYear, resourcePlanTimeline } from "@/lib/resource-plan";
+import { ResourcePlanSummary } from "./resource-plan-summary";
 import { confirmAsk, confirmDanger } from "./confirm-dialog";
 import { Select } from "./select";
 import { RowAccess, rowAccessSummary } from "./row-access";
@@ -370,6 +372,7 @@ import { downloadExport } from "./export-download";
 // view carries the icon tabs.
 const IconChoice = dynamic(() => loadView(() => import("./icon-choice").then((m) => ({ default: m.IconChoice }))), { ssr: false });
 export type DatabaseData = {
+  holidayCalendars?: import("@/lib/holiday-calendar-schema").HolidayCalendarYear[];
   images?: PageImage[];
   relationPairs?: RelationPair[];
   database: Database;
@@ -652,6 +655,16 @@ function DatabaseViewBody({
   onError: (s: string) => void;
 }) {
   const t = useT();
+  const showResourcePlan = !compact && routeNavigation && isResourcePlan(data.database);
+  const [resourceYear, setResourceYear] = useState<{ pageId: string; year: number } | null>(null);
+  const planYear = useMemo(() => {
+    if (!showResourcePlan) return null;
+    return resourceYear?.pageId === page.id ? resourceYear.year : initialResourcePlanYear(data.rows, new Date().getFullYear());
+  }, [showResourcePlan, resourceYear, page.id, data.rows]);
+  const planningRows = useMemo(
+    () => planYear === null ? data.rows : resourcePlanRowsForYear(data.rows, planYear),
+    [data.rows, planYear],
+  );
   const tagOptions = useTagOptions();
   const keyHints = useKeyboardHints();
   const stickyHead = useStickyTableHead();
@@ -1339,7 +1352,7 @@ function DatabaseViewBody({
   const shown = useMemo(
     () =>
       !paging.ready ? [] : queryRows(
-        data.rows,
+        planningRows,
         fields,
         resolveThisRecord(view, fields, data.thisRecord),
         appliedQuery,
@@ -1349,7 +1362,7 @@ function DatabaseViewBody({
         { members, sprints: data.database.settings?.sprints, me: userId },
         queryCache,
       ),
-    [data, fields, view, appliedQuery, filterNow, members, related, queryCache, paging.ready, userId],
+    [planningRows, data, fields, view, appliedQuery, filterNow, members, related, queryCache, paging.ready, userId],
   );
   // How many records the view shows: all of them, also beyond the window.
   const shownCount = paging.window && paging.total !== null ? paging.total : shown.length;
@@ -5137,6 +5150,53 @@ function DatabaseViewBody({
       {/* A related record on top of another view: its dialog only (#192);
           a record as a page of its own (#231): only the record. */}
       {!record && !pageRecord && (<>
+      {planYear !== null && (
+        <ResourcePlanSummary
+          key={page.id}
+          rows={shown}
+          allRows={data.rows}
+          holidayCalendars={data.holidayCalendars}
+          year={planYear}
+          onYear={(year) => setResourceYear({ pageId: page.id, year })}
+          members={members}
+          settings={data.database.settings?.resourcePlan ?? {}}
+          paged={!!data.rowsPaged}
+          onSave={editable ? async (resourcePlan) => !!(await act({ action: "database.settings", settings: { resourcePlan } })) : undefined}
+          onAllocate={editable && fields.some((field) => field.id === "end" && field.type === "date") &&
+            ["title", "person", "hours", "start", "week", "end"].every((id) => !data.readOnlyFields?.includes(id))
+            ? async (allocation) => {
+              const existing = findMonthlyAllocation(rowsNow.current, allocation);
+              if (existing) return !!(await act({
+                action: "row.update",
+                rowId: existing.id,
+                version: existing.version,
+                cells: { hours: allocation.hours },
+              }));
+              const { start, end } = resourcePlanMonth(allocation.year, allocation.month);
+              return !!(await createRow({
+                title: allocation.project,
+                person: allocation.person,
+                [fields.some((field) => field.id === "start") ? "start" : "week"]: start,
+                end,
+                hours: allocation.hours,
+              }, false, null));
+            }
+            : undefined}
+          onTimeline={views.some((item) => item.id === "resourceTimeline") || (editable && viewEditable && allowFieldChanges) ? async () => {
+            const existing = views.find((item) => item.id === "resourceTimeline");
+            if (existing) {
+              setViewId(existing.id);
+              return;
+            }
+            const dateField = fields.some((field) => field.id === "start") ? "start" : "week";
+            const timeline = resourcePlanTimeline(t("Zeitplan", "Schedule"), dateField);
+            const nextFields: Field[] = fields.some((field) => field.id === "end") ? fields : [
+              ...fields, { id: "end", name: t("Ende", "End date"), type: "date", noTime: true },
+            ];
+            if (await updateSchema(nextFields, [...views, timeline])) setViewId(timeline.id);
+          } : undefined}
+        />
+      )}
       {/* Compact (#852): only a search field, while asked for or searching. */}
       {compact && (compactSearch || !!query) && (
         <div className="database-compact-search">

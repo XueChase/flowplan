@@ -5,6 +5,7 @@ import { z } from "zod";
 import { filterSchema } from "./database-filters";
 import type { Field } from "./types";
 import { cleanNotifyMessage } from "./notify-text";
+import { resourcePlanSchema } from "./resource-plan";
 import { studySettingsSchema } from "./study-schema";
 
 const fid = z.string().min(1).max(500);
@@ -132,6 +133,7 @@ export const sprintSchema = z.object({
 export type Sprint = z.infer<typeof sprintSchema>;
 
 export const settingsSchema = z.object({
+  resourcePlan: resourcePlanSchema.optional(),
   done: doneSchema.optional(),
   due: dueSchema.optional(),
   workflow: workflowSchema.optional(),

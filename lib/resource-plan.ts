@@ -1,0 +1,215 @@
+import { z } from "zod";
+import { NEW_TIMELINE } from "./database-timeline";
+import type { HolidayCalendarYear } from "./holiday-calendar-schema";
+import type { Database, View } from "./types";
+import { personIds } from "./person-values";
+
+export const resourceRoles = ["pm", "ba", "architecture", "ui", "development", "qa"] as const;
+export type ResourceRole = typeof resourceRoles[number];
+export const defaultResourceMix: Record<ResourceRole, number> = {
+  pm: 10, ba: 20, architecture: 5, ui: 15, development: 35, qa: 15,
+};
+const percent = z.number().int().min(0).max(100);
+const mixSchema = z.object({
+  pm: percent, ba: percent, architecture: percent, ui: percent, development: percent, qa: percent,
+}).refine((mix) => Object.values(mix).reduce((sum, value) => sum + value, 0) <= 100);
+export const resourcePlanSchema = z.object({
+  mix: mixSchema.optional(),
+  roles: z.record(z.string().min(1).max(500), z.enum(resourceRoles)).optional(),
+  projects: z.array(z.string().trim().min(1).max(200)).max(500).optional(),
+  availability: z.record(z.string().min(1).max(500), percent).optional(),
+});
+export type ResourcePlanSettings = z.infer<typeof resourcePlanSchema>;
+
+// Older resource-plan templates predate the settings marker.
+export function isResourcePlan({ settings, fields, views }: Pick<Database, "settings" | "fields" | "views">) {
+  return !!settings?.resourcePlan ||
+    (views.some((view) => view.id === "people" && view.groupBy === "person") &&
+      views.some((view) => view.id === "projects" && view.groupBy === "title") &&
+      fields.some((field) => field.id === "week" && field.type === "date") &&
+      fields.some((field) => field.id === "hours" && field.type === "number"));
+}
+
+export function resourcePlanTimeline(name: string, startField: "start" | "week" = "start"): View {
+  return {
+    id: "resourceTimeline",
+    name,
+    type: "timeline",
+    filters: [],
+    sorts: [],
+    groupBy: "title",
+    dateField: startField,
+    endDateField: "end",
+    timeline: { ...NEW_TIMELINE, range: "fit", labelFields: ["person", "hours"], colorField: "status", milestoneOnlyField: true },
+  };
+}
+
+const dayMs = 86_400_000;
+const dailyCapacity = 8;
+const asDay = (value: unknown) => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(value)) return NaN;
+  const date = value.slice(0, 10);
+  const ms = Date.parse(date + "T00:00:00Z");
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === date ? ms / dayMs : NaN;
+};
+const weekday = (day: number) => ((day + 4) % 7 + 7) % 7;
+const workday = (day: number) => weekday(day) >= 1 && weekday(day) <= 5;
+function workdays(start: number, end: number) {
+  const days = end - start + 1;
+  let count = Math.floor(days / 7) * 5;
+  for (let offset = 0; offset < days % 7; offset++) {
+    if (workday(start + offset)) count++;
+  }
+  return count;
+}
+
+export function resourcePlanMonth(year: number, month: number) {
+  const start = new Date(0);
+  start.setUTCFullYear(year, month, 1);
+  const end = new Date(0);
+  end.setUTCFullYear(year, month + 1, 0);
+  return { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) };
+}
+
+export type ResourceMonthAllocation = { project: string; person: string; year: number; month: number; hours: number };
+
+export function monthlyAllocationKey(project: string, person: string, start: string) {
+  return JSON.stringify([project, person, start]);
+}
+
+export function monthlyAllocations<T extends { cells: Record<string, unknown> }>(rows: readonly T[], year: number) {
+  const boundaries = new Map(Array.from({ length: 12 }, (_, month) => {
+    const { start, end } = resourcePlanMonth(year, month);
+    return [start, end];
+  }));
+  const index = new Map<string, T>();
+  for (const row of rows) {
+    const { cells } = row;
+    const start = cells.start ?? cells.week;
+    if (typeof start !== "string" || !boundaries.has(start) || cells.end !== boundaries.get(start) || typeof cells.title !== "string") continue;
+    const people = personIds(cells.person);
+    if (people.length !== 1) continue;
+    const key = monthlyAllocationKey(cells.title.trim(), people[0], start);
+    if (!index.has(key)) index.set(key, row);
+  }
+  return index;
+}
+
+export function findMonthlyAllocation<T extends { cells: Record<string, unknown> }>(
+  rows: readonly T[],
+  { project, person, year, month }: Omit<ResourceMonthAllocation, "hours">,
+) {
+  return monthlyAllocations(rows, year).get(monthlyAllocationKey(project, person, resourcePlanMonth(year, month).start));
+}
+
+function allocationDays(cells: Record<string, unknown>) {
+  const start = asDay(cells.start ?? cells.week);
+  const end = cells.end ? asDay(cells.end) : start + (cells.start ? 0 : 6);
+  return { start, end };
+}
+
+export function resourcePlanRowsForYear<T extends { cells: Record<string, unknown> }>(rows: readonly T[], year: number): T[] {
+  const first = asDay(`${year}-01-01`);
+  const next = asDay(`${year + 1}-01-01`);
+  return rows.filter(({ cells }) => {
+    const { start, end } = allocationDays(cells);
+    // Keep incomplete rows available for editing.
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return true;
+    return start < next && end >= first;
+  });
+}
+
+export function initialResourcePlanYear(rows: readonly { cells: Record<string, unknown> }[], currentYear: number) {
+  const years = new Set<number>();
+  for (const { cells } of rows) {
+    const { start, end } = allocationDays(cells);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) continue;
+    const from = new Date(start * dayMs).getUTCFullYear();
+    const to = new Date(end * dayMs).getUTCFullYear();
+    if (from <= currentYear && currentYear <= to) return currentYear;
+    years.add(from > currentYear ? from : to);
+  }
+  const ordered = [...years].sort((a, b) => a - b);
+  return ordered.find((year) => year > currentYear) ?? ordered.at(-1) ?? currentYear;
+}
+
+type PersonMonth = { hours: number; overtime: number };
+type ProjectMonth = { hours: number; people: Set<string>; roleHours: Map<ResourceRole, number> };
+export function annualResourcePlan(rows: readonly { cells: Record<string, unknown> }[], year: number, roles: ResourcePlanSettings["roles"] = {}, calendars: readonly HolidayCalendarYear[] = []) {
+  const startOfYear = asDay(String(year).padStart(4, "0") + "-01-01");
+  const monthStarts = Array.from({ length: 13 }, (_, i) => {
+    const date = new Date(startOfYear * dayMs);
+    date.setUTCMonth(i);
+    return date.getTime() / dayMs;
+  });
+  const overrides = new Map(calendars.flatMap(({ days }) => days.map(({ date, isOffDay }) => [asDay(date), !isOffDay] as const)));
+  const working = (day: number) => overrides.get(day) ?? workday(day);
+  const differences = [...overrides].filter(([day, isWorking]) => workday(day) !== isWorking);
+  const countWorking = (start: number, end: number) => {
+    let count = workdays(start, end);
+    for (const [day, isWorking] of differences) {
+      if (day >= start && day <= end) count += isWorking ? 1 : -1;
+    }
+    return count;
+  };
+  const capacity = monthStarts.slice(0, 12).map((start, month) => countWorking(start, monthStarts[month + 1] - 1) * dailyCapacity);
+  const people = new Map<string, PersonMonth[]>();
+  const projects = new Map<string, ProjectMonth[]>();
+  const daily = new Map<string, Map<number, number>>();
+  let incomplete = 0;
+
+  for (const { cells } of rows) {
+    const { start, end } = allocationDays(cells);
+    if (start >= monthStarts[12] || end < startOfYear) continue;
+    const ids = personIds(cells.person);
+    const project = typeof cells.title === "string" ? cells.title.trim() : "";
+    const hours = cells.hours;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || !project || !ids.length || typeof hours !== "number" || !Number.isFinite(hours) || hours <= 0) {
+      incomplete++;
+      continue;
+    }
+
+    const weekdays = countWorking(start, end);
+    const share = hours / (weekdays || end - start + 1) / ids.length;
+    for (let month = 0; month < 12; month++) {
+      const first = Math.max(start, monthStarts[month]);
+      const last = Math.min(end, monthStarts[month + 1] - 1);
+      if (last < first) continue;
+      const days = weekdays ? countWorking(first, last) : last - first + 1;
+      if (!days) continue;
+      let projectMonths = projects.get(project);
+      if (!projectMonths) {
+        projectMonths = Array.from({ length: 12 }, () => ({ hours: 0, people: new Set(), roleHours: new Map() }));
+        projects.set(project, projectMonths);
+      }
+      const projectMonth = projectMonths[month];
+      for (const id of ids) {
+        let personMonths = people.get(id);
+        if (!personMonths) {
+          personMonths = Array.from({ length: 12 }, () => ({ hours: 0, overtime: 0 }));
+          people.set(id, personMonths);
+        }
+        let personDays = daily.get(id);
+        if (!personDays) {
+          personDays = new Map();
+          daily.set(id, personDays);
+        }
+        const allocated = share * days;
+        personMonths[month].hours += allocated;
+        projectMonth.hours += allocated;
+        projectMonth.people.add(id);
+        const role = roles[id];
+        if (role) projectMonth.roleHours.set(role, (projectMonth.roleHours.get(role) ?? 0) + allocated);
+        for (let day = first; day <= last; day++) {
+          if (weekdays && !working(day)) continue;
+          const capacityForDay = working(day) ? dailyCapacity : 0;
+          const before = personDays.get(day) ?? 0;
+          const after = before + share;
+          personDays.set(day, after);
+          personMonths[month].overtime += Math.max(0, after - capacityForDay) - Math.max(0, before - capacityForDay);
+        }
+      }
+    }
+  }
+  return { capacity, people, projects, incomplete };
+}

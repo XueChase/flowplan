@@ -246,6 +246,7 @@ import {
 import { NOTIFICATION_FIELDS, NOTIFICATION_FIELD_VALUES, notificationFields } from "./notification-fields";
 import { inboxNotifications, notificationBulk, unreadNotifications } from "./notification-inbox";
 import { appRows, presentRows } from "./row-delta";
+import { isResourcePlan } from "./resource-plan";
 import {
   moveRow,
   maintainRowOrders,
@@ -258,6 +259,7 @@ import type { Filter } from "./types";
 import { captureTemplateFiles } from "./template-files";
 import { detachOccurrence } from "./recurrence-detach";
 import { instanceSettings, saveInstanceSettings } from "./instance-settings";
+import { savedHolidayCalendars, syncHolidayCalendar } from "./holiday-calendar";
 import { starterSettingsInput } from "./starter-content";
 import { feedbackFor, feedbackSettingsInput } from "./feedback-target";
 import { marketplaceConfig } from "./marketplace-config";
@@ -651,6 +653,7 @@ export async function bootstrap(user: Identity, wid?: string, agent?: string | n
     home: await homeLayout(user, workspace.id),
     instance: {
       name: (await instanceSettings()).name,
+      holidayCalendars: await savedHolidayCalendars(),
       announcement: (await instanceSettings()).announcement,
       // Banners to click away once (lib/instance-banners.ts).
       banners: await bannersFor(user),
@@ -872,6 +875,7 @@ async function pageContent(user: Identity, pid: string, options: { presence?: bo
   if (options.presence !== false) await notePresence(pid, user.id);
   if (p.kind === "database") {
     const data = await database(pid);
+    const resourcePlan = isResourcePlan(data);
     // This database's own rows are already in rows (the client adds them);
     // of related databases only what the view needs (#383).
     const { ownRows, ...relations } = await relatedForView(user, p);
@@ -881,7 +885,7 @@ async function pageContent(user: Identity, pid: string, options: { presence?: bo
     // records are slim, a delta or a window (lib/row-delta.ts).
     // (Typed as the API's answer: the app's answer only goes out as JSON.)
     const records = options.rows
-      ? ((await appRows(user, p, role, { rows: options.rows, rowsSince: options.rowsSince, ownRows, hidden: hidden as Set<string> }, () => rows(pid))) as unknown as { rows: Awaited<ReturnType<typeof presentRows<Row>>> })
+      ? ((await appRows(user, p, role, { rows: options.rows, rowsSince: options.rowsSince, ownRows: ownRows || resourcePlan, hidden: hidden as Set<string> }, () => rows(pid))) as unknown as { rows: Awaited<ReturnType<typeof presentRows<Row>>> })
       : { rows: await presentRows(user, p, await rows(pid)) };
     return {
       page: p,
@@ -895,6 +899,7 @@ async function pageContent(user: Identity, pid: string, options: { presence?: bo
       present,
       backlinks,
       // Properties hidden from this person are left out (lib/field-access.ts).
+      ...(resourcePlan ? { holidayCalendars: await savedHolidayCalendars() } : {}),
       database: { ...data, fields: await visibleFields(user, p, data.fields) },
       // Visible properties this person may not change.
       readOnlyFields: await readOnlyFieldIds(user, p, data.fields),
@@ -1218,6 +1223,11 @@ async function runCommand(
   if (action === "study.optimize" && !withinTransaction) return await studyOptimize(user, b);
   // "Jetzt prüfen" asks GitHub (up to 5 s): never inside a transaction.
   if (action === "admin.updateCheck" && !withinTransaction) return await updateCheckNow(user);
+  if (action === "admin.holidayCalendar.sync") {
+    requireAdmin(user);
+    if (withinTransaction) throw new HttpError(400, "Holiday calendars must be synced in a standalone command.");
+    return await syncHolidayCalendar(b.year);
+  }
   // "Bei dieser Datei immer zulassen" (#425): the file's hash is read from
   // disk before the transaction, not inside it.
   const htmlHash = action === "profile.htmlScripts" && b.allow === true && !withinTransaction ? await htmlScriptsHash(user, b) : undefined;

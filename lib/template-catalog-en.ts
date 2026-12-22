@@ -9,6 +9,7 @@ import {
   occludedImage,
   PLANETS_IMAGE,
   planetMasks,
+  resourcePlanTemplate,
   shortcutSettings,
   table,
   task,
@@ -22,6 +23,7 @@ import {
 
 export const templateCatalogEn: Record<TemplateKey, CatalogTemplate> = {
   // ---------------------------------------------------------------- Projects
+  resourcePlan: resourcePlanTemplate("en"),
   project: {
     name: "Project plan",
     category: "projects",

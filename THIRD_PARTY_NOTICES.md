@@ -37,3 +37,10 @@ The enhanced noise suppression of calls runs RNNoise as WebAssembly in an AudioW
 - Project: RNNoise, <https://gitlab.xiph.org/xiph/rnnoise>
 - Copyright (c) 2007-2017, 2024 Jean-Marc Valin; 2023 Amazon; 2017 Mozilla; 2005-2017 Xiph.Org Foundation; 2003-2004 Mark Borgerding
 - Licence: BSD 3-Clause – the full text is in [`licenses/rnnoise-LICENSE.txt`](licenses/rnnoise-LICENSE.txt).
+
+## China holiday calendar
+
+Aboard includes the 2026 and 2027 mainland China holiday and make-up working day data from [NateScarlet/holiday-cn](https://github.com/NateScarlet/holiday-cn). Each year retains links to its source announcements.
+
+- Copyright (c) 2019 NateScarlet
+- Licence: MIT. The full text is in [licenses/holiday-cn-LICENSE.txt](licenses/holiday-cn-LICENSE.txt).

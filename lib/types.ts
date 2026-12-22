@@ -591,6 +591,7 @@ export type Bootstrap = {
   sampleSpace?: { spaceId: string; name: string; pages: number; trashed: boolean; createdAt: number } | null;
   instance?: {
     name: string;
+    holidayCalendars?: import("./holiday-calendar-schema").HolidayCalendarYear[];
     announcement: string;
     // Banners to click away once (lib/instance-banners.ts).
     banners?: import("./instance-banners").Banner[];

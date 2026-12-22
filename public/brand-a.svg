@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" color="#2563eb" role="img" aria-label="A">
+  <path fill="var(--brand-logo-color, currentColor)" fill-rule="evenodd" d="
+    M 27.5 9.5
+    Q 28.3 8 30 8
+    H 34
+    Q 35.7 8 36.5 9.5
+    L 58 53
+    Q 59.5 56 56 56
+    H 49.5
+    Q 48 56 47.3 54.6
+    L 43 45
+    H 21
+    L 16.7 54.6
+    Q 16 56 14.5 56
+    H 8
+    Q 4.5 56 6 53
+    Z
+    M 25.2 36
+    H 38.8
+    L 32 21
+    Z"/>
+</svg>

@@ -3,6 +3,7 @@
 // in the editor's schema; databases bring fields, views and example
 // entries. Dates in examples are relative ("@+3" = in three days) so they
 // always look current. Client-safe: plain data only.
+import { resourcePlanTimeline } from "./resource-plan";
 import type { Field, View } from "./types";
 import type { TemplateCategory } from "./template-categories";
 import type { WorkflowGraph } from "./workflows/graph";
@@ -107,8 +108,50 @@ export const table = (rows: string[][]) =>
 export const view = (id: string, name: string, type: View["type"], extra: Partial<View> = {}): View =>
   ({ id, name, type, filters: [], sorts: [], ...extra }) as View;
 
+// One allocation per person, project and date range. The grouped table uses the
+// standard database summaries to total hours across all projects.
+export function resourcePlanTemplate(language: "de" | "en" | "zh" | "zh-Hant"): CatalogTemplate {
+  const labels = {
+    de: ["Ressourcenplan", "Plane Projektstunden pro Person für einen beliebigen Zeitraum.", "Projekt", "Person", "Beginn", "Stunden", "Status", "Entwurf", "Bestätigt", "Nach Person", "Nach Projekt", "Nach Beginn"],
+    en: ["Resource plan", "Plan project hours by person for any date range.", "Project", "Person", "Start", "Hours", "Status", "Tentative", "Confirmed", "By person", "By project", "By start date"],
+    zh: ["资源计划表", "任意日期区间录入跨项目工时，在上方查看年度饱和度和项目人力。", "项目", "人员", "开始日期", "工时（小时）", "状态", "待确认", "已确认", "按人员", "按项目", "按开始日期"],
+    "zh-Hant": ["資源計畫表", "任意日期區間錄入跨專案工時，在上方查看年度飽和度和專案人力。", "專案", "人員", "開始日期", "工時（小時）", "狀態", "待確認", "已確認", "按人員", "按專案", "按開始日期"],
+  } as const;
+  const [name, description, project, person, start, hours, status, tentative, confirmed, byPerson, byProject, byWeek] = labels[language];
+  const groupedTable = (id: string, label: string, groupBy: string, subGroupBy: string) =>
+    view(id, label, "table", {
+      groupBy,
+      subGroupBy,
+      sorts: [{ field: "start", direction: "asc" }],
+      calculations: { hours: "sum" },
+    });
+  return {
+    name,
+    description,
+    settings: { resourcePlan: {} },
+    category: "projects",
+    icon: "👥",
+    kind: "database",
+    fields: [
+      { id: "title", name: project, type: "text" },
+      { id: "person", name: person, type: "person" },
+      { id: "start", name: start, type: "date", noTime: true },
+      { id: "end", name: { de: "Ende", en: "End", zh: "结束日期", "zh-Hant": "結束日期" }[language], type: "date", noTime: true },
+      { id: "hours", name: hours, type: "number" },
+      { id: "status", name: status, type: "select", options: [tentative, confirmed] },
+    ],
+    views: [
+      groupedTable("people", byPerson, "person", "start"),
+      groupedTable("projects", byProject, "title", "start"),
+      groupedTable("dates", byWeek, "start", "person"),
+      resourcePlanTimeline({ de: "Zeitplan", en: "Schedule", zh: "排期时间轴", "zh-Hant": "排程時間軸" }[language]),
+    ],
+  };
+}
+
 export const templateCatalog: Record<string, CatalogTemplate> = {
   // ---------------------------------------------------------------- Projekte
+  resourcePlan: resourcePlanTemplate("de"),
   project: {
     name: "Projektplanung",
     category: "projects",

@@ -1,0 +1,32 @@
+name: aboard
+
+services:
+  aboard:
+    image: ghcr.io/xuechase/aboard:${ABOARD_IMAGE_TAG:-sha-10bb30f9f5273ca881832ece4e399aa18db36f29}
+    platform: linux/amd64
+    pull_policy: always
+    restart: unless-stopped
+    environment:
+      APP_URL: ${APP_URL:?Set APP_URL to the address users open in their browser}
+      FLOWPLAN_SETUP_TOKEN: ${FLOWPLAN_SETUP_TOKEN:?Generate a setup token with openssl rand -hex 24}
+      FLOWPLAN_SOURCE_URL: ${FLOWPLAN_SOURCE_URL:-https://github.com/XueChase/flowplan/tree/10bb30f9f5273ca881832ece4e399aa18db36f29}
+      FLOWPLAN_DATA_DIR: /app/data
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+    ports:
+      # Point the host's HTTPS reverse proxy to 127.0.0.1:3000.
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - aboard-data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health/live"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+volumes:
+  aboard-data:

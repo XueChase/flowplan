@@ -47773,3 +47773,270 @@ td > span > .required-missing:only-child {
     margin-left: 0;
   }
 }
+
+.resource-plan-summary {
+  margin-block: 0 1.25rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.resource-plan-summary h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+.resource-plan-summary p {
+  margin: .55rem 0;
+  font-size: .85rem;
+  color: var(--muted);
+}
+.resource-plan-toolbar,
+.resource-plan-controls {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  flex-wrap: wrap;
+}
+.resource-plan-toolbar {
+  justify-content: space-between;
+}
+.resource-plan-controls [role="group"] {
+  display: flex;
+  gap: .25rem;
+}
+.resource-plan-controls [aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.resource-plan-scroll {
+  overflow-x: auto;
+  margin-block: .75rem;
+}
+.resource-plan-scroll table {
+  border-collapse: collapse;
+  width: max-content;
+  min-width: 100%;
+  font-size: .85rem;
+  font-variant-numeric: tabular-nums;
+}
+.resource-plan-scroll th,
+.resource-plan-scroll td {
+  border: 1px solid var(--border);
+  min-width: 5.5rem;
+  padding: .5rem .6rem;
+  vertical-align: top;
+  text-align: left;
+}
+.resource-plan-scroll th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+  max-width: 13rem;
+  overflow-wrap: anywhere;
+}
+.resource-plan-scroll small {
+  display: block;
+  margin-top: .15rem;
+}
+.resource-plan-scroll [data-tone="ok"] {
+  background: color-mix(in srgb, #32966b 14%, var(--surface));
+}
+.resource-plan-scroll [data-tone="warn"] {
+  background: color-mix(in srgb, var(--warn) 17%, var(--surface));
+}
+.resource-plan-scroll [data-tone="over"] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.resource-plan-scroll summary {
+  cursor: pointer;
+}
+.resource-plan-summary .resource-plan-alert {
+  color: var(--danger);
+}
+.resource-pool,
+.resource-pool-defaults fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.resource-pool legend,
+.resource-pool-head {
+  color: var(--muted);
+  font-size: .82rem;
+}
+.resource-pool-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(5.5rem, 1fr) minmax(5.75rem, 1fr);
+  gap: .55rem;
+  align-items: center;
+  padding-block: .35rem;
+  border-bottom: 1px solid var(--border);
+}
+.resource-pool-row select {
+  width: 100%;
+  min-width: 0;
+  padding: .25rem;
+  font-size: .85rem;
+}
+.resource-pool-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resource-pool-slider {
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+}
+.resource-pool-slider input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  height: 1.3rem;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.resource-pool-slider output {
+  flex: 0 0 2.7rem;
+  text-align: right;
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+}
+.resource-pool-defaults {
+  margin-block-start: .8rem;
+}
+.resource-pool-defaults summary {
+  cursor: pointer;
+  font-size: .88rem;
+}
+.resource-pool-mix-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(6rem, 1fr);
+  align-items: center;
+  gap: .55rem;
+  margin: .4rem 0 0;
+  font-size: .85rem;
+}
+
+.resource-plan-controls .button {
+  height: 2.5rem;
+  padding-block: 0;
+}
+.resource-plan-years {
+  display: inline-flex;
+  align-items: center;
+  gap: .15rem;
+  margin-inline-end: auto;
+  padding: .2rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.resource-plan-years button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 3rem;
+  height: 2rem;
+  padding: 0 .45rem;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.resource-plan-years .resource-plan-year-arrow {
+  min-width: 1.75rem;
+  padding: 0;
+}
+.resource-plan-years button:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+.resource-plan-years button[aria-pressed="true"] {
+  background: var(--accent-soft, color-mix(in srgb, var(--blue) 13%, var(--bg)));
+  color: var(--accent-strong);
+  font-weight: 650;
+}
+
+.resource-plan-years:has(+ .resource-plan-avatars) {
+  margin-inline-end: 0;
+}
+.resource-plan-avatars {
+  display: flex;
+  align-items: center;
+  gap: .2rem;
+  overflow-x: auto;
+  max-width: min(100%, 18rem);
+  padding: .2rem;
+  margin-inline-end: auto;
+}
+.resource-plan-avatars button {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  padding: .15rem;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  cursor: grab;
+}
+.resource-plan-avatars button:hover,
+.resource-plan-avatars button:focus-visible {
+  border-color: var(--blue);
+}
+.resource-project-create {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-block: .55rem;
+}
+.resource-project-create input {
+  max-width: 100%;
+  min-width: 0;
+}
+.resource-project-month[data-droppable] {
+  outline: 1px dashed var(--blue);
+  outline-offset: -2px;
+}
+.resource-project-slot {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.6rem;
+  min-height: 1.6rem;
+  padding: .15rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent-strong);
+  cursor: pointer;
+}
+.resource-project-slot:hover,
+.resource-plan-avatars button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--blue) 13%, var(--bg));
+}
+.resource-project-people,
+.resource-project-hours > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .15rem;
+  margin-top: .2rem;
+}
+.resource-project-hours label {
+  margin: .25rem 0 0;
+  gap: .2rem;
+  font-size: .8rem;
+}
+.resource-project-hours input {
+  min-width: 5rem;
+  max-width: 6rem;
+  padding: .25rem .35rem;
+}
+.resource-project-member {
+  display: inline-flex;
+  gap: .2rem;
+  font-size: .75rem;
+  white-space: nowrap;
+}
