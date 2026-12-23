@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { personIds } from "./person-values";
-import { hoursPerWorkday, resourceAllocationDays, standardWorkdaysPerMonth } from "./resource-plan";
+import { hoursPerWorkday, isInternalResourceActivity, resourceAllocationDays, standardWorkdaysPerMonth } from "./resource-plan";
 import type { HolidayCalendarYear } from "./holiday-calendar-schema";
 
 const label = z.string().trim().min(1).max(200);
@@ -67,7 +67,8 @@ export function estimateProjectCosts(
   }
   const planDays = resourceAllocationDays(calendars);
   for (const { cells } of rows) {
-    const project = typeof cells.title === "string" ? results.get(cells.title.trim()) : undefined;
+    const name = typeof cells.title === "string" ? cells.title.trim() : "";
+    const project = isInternalResourceActivity(name) ? undefined : results.get(name);
     if (!project || typeof cells.hours !== "number" || !Number.isFinite(cells.hours) || cells.hours <= 0) continue;
     const ids = personIds(cells.person);
     const allocation = planDays(cells);

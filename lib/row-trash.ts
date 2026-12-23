@@ -160,7 +160,9 @@ async function entry(user: Identity, raw: unknown) {
     throw new HttpError(403, "Dieser Eintrag ist für dich schreibgeschützt.");
   return { trashId, page, payload, deletedBy: found.deleted_by, deletedAt: Date.parse(`${String(found.deleted_at).replace(" ", "T")}Z`) || Date.now() };
 }
-export async function restoreTrashedRow(user: Identity, raw: unknown) {
+export async function restoreTrashedRow(user: Identity, raw: unknown,
+  validateCells?: (pageId: string, cells: Record<string, unknown>) => Promise<void>,
+) {
   const { trashId, page, payload, deletedBy, deletedAt } = await entry(user, raw);
   if (await one("SELECT 1 FROM rows WHERE id=?", trashId))
     throw new HttpError(
@@ -172,6 +174,7 @@ export async function restoreTrashedRow(user: Identity, raw: unknown) {
   // linked record deleted meanwhile: that link is dropped, as the other
   // side already dropped it when this record was deleted.
   const cells = JSON.parse(String(r.cells)) as Record<string, unknown>;
+  await validateCells?.(page.id, cells);
   const twoWay = new Set(
     (await all<{ field_id: string }>("SELECT field_id FROM relation_endpoints WHERE page_id=?", page.id)).map((e) => e.field_id),
   );

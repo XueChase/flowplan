@@ -9,12 +9,23 @@ export type ResourceRole = typeof resourceRoles[number];
 export const defaultResourceMix: Record<ResourceRole, number> = {
   pm: 10, ba: 20, architecture: 5, ui: 15, development: 35, qa: 15,
 };
+// Internal work uses the same allocation rows and calendar as projects.
+export const internalResourceActivities = {
+  sales: "内部排期 · 销售",
+  management: "内部排期 · 管理",
+} as const;
+export const internalResourceNames = Object.values(internalResourceActivities);
+export function isInternalResourceActivity(name: string) {
+  return internalResourceNames.some((activity) => activity === name);
+}
+
 const percent = z.number().int().min(0).max(100);
 const mixSchema = z.object({
   pm: percent, ba: percent, architecture: percent, ui: percent, development: percent, qa: percent,
 }).refine((mix) => Object.values(mix).reduce((sum, value) => sum + value, 0) <= 100);
 export const planPersonId = /^plan-person:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 export const resourcePlanSchema = z.object({
+  departures: z.record(z.string().min(1).max(100), z.object({ lastDay: z.iso.date(), name: z.string().min(1).max(200) })).optional(),
   excludedMembers: z.array(z.string().min(1).max(100)).max(500).optional(),
   extraPeople: z.record(z.string().regex(planPersonId), z.object({
     name: z.string().trim().min(1).max(80),
@@ -88,13 +99,19 @@ export function resourcePlanMonth(year: number, month: number) {
   return { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) };
 }
 
+export function resourcePersonMonth(year: number, month: number, lastDay?: string) {
+  const { start, end } = resourcePlanMonth(year, month);
+  if (lastDay && lastDay < start) return null;
+  return { start, end: lastDay && lastDay < end ? lastDay : end };
+}
+
 export type ResourceMonthAllocation = { project: string; person: string; year: number; month: number; hours: number };
 
 export function monthlyAllocationKey(project: string, person: string, start: string) {
   return JSON.stringify([project, person, start]);
 }
 
-export function monthlyAllocations<T extends { cells: Record<string, unknown> }>(rows: readonly T[], year: number) {
+export function monthlyAllocations<T extends { cells: Record<string, unknown> }>(rows: readonly T[], year: number, departures?: ResourcePlanSettings["departures"]) {
   const boundaries = new Map(Array.from({ length: 12 }, (_, month) => {
     const { start, end } = resourcePlanMonth(year, month);
     return [start, end];
@@ -103,9 +120,13 @@ export function monthlyAllocations<T extends { cells: Record<string, unknown> }>
   for (const row of rows) {
     const { cells } = row;
     const start = cells.start ?? cells.week;
-    if (typeof start !== "string" || !boundaries.has(start) || cells.end !== boundaries.get(start) || typeof cells.title !== "string") continue;
+    if (typeof start !== "string" || !boundaries.has(start) || typeof cells.title !== "string") continue;
     const people = personIds(cells.person);
     if (people.length !== 1) continue;
+    const lastDay = departures?.[people[0]]?.lastDay;
+    const end = boundaries.get(start)!;
+    const storedMonthly = cells._resourcePlanMonthly === true && typeof cells.end === "string" && cells.end >= start && cells.end <= end;
+    if (cells.end !== end && !storedMonthly && !(lastDay && lastDay >= start && lastDay < end && cells.end === lastDay)) continue;
     const key = monthlyAllocationKey(cells.title.trim(), people[0], start);
     if (!index.has(key)) index.set(key, row);
   }
@@ -137,6 +158,26 @@ function resourceWorkdays(calendars: readonly HolidayCalendarYear[]) {
     return count;
   };
   return { working, countWorking };
+}
+
+export function resourcePersonCapacity(year: number, calendars: readonly HolidayCalendarYear[], lastDay: string) {
+  const { countWorking } = resourceWorkdays(calendars);
+  return Array.from({ length: 12 }, (_, month) => {
+    const interval = resourcePersonMonth(year, month, lastDay);
+    return interval ? countWorking(asDay(interval.start), asDay(interval.end)) * hoursPerWorkday : 0;
+  });
+}
+
+export function resourceScheduleChanged(before: Record<string, unknown>, after: Record<string, unknown>) {
+  return ["start", "week", "end", "person", "hours"].some((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+}
+
+export function exceedsResourceDeparture(cells: Record<string, unknown>, departures?: ResourcePlanSettings["departures"]) {
+  const { end } = allocationDays(cells);
+  return Number.isFinite(end) && personIds(cells.person).some((id) => {
+    const lastDay = departures?.[id]?.lastDay;
+    return !!lastDay && end > asDay(lastDay);
+  });
 }
 
 export function resourceAllocationDays(calendars: readonly HolidayCalendarYear[]) {
@@ -258,6 +299,51 @@ export function annualResourcePlan(rows: readonly { cells: Record<string, unknow
   return { capacity, people, projects, incomplete };
 }
 
+export function personResourceMonths(
+  plan: ReturnType<typeof annualResourcePlan>, id: string, availability: number,
+  workingCapacity = plan.capacity, unfilteredHours?: readonly number[],
+) {
+  const months = plan.people.get(id);
+  return workingCapacity.map((fullCapacity, month) => {
+    const capacity = fullCapacity * availability / 100;
+    const hours = months?.[month].hours ?? 0;
+    const sales = plan.projects.get(internalResourceActivities.sales)?.[month]?.personHours.get(id) ?? 0;
+    const management = plan.projects.get(internalResourceActivities.management)?.[month]?.personHours.get(id) ?? 0;
+    return {
+      capacity,
+      hours,
+      project: Math.max(0, hours - sales - management),
+      sales,
+      management,
+      idle: Math.max(0, capacity - (unfilteredHours?.[month] ?? hours)),
+      overbooked: Math.max(0, hours - capacity),
+      overtime: months?.[month].overtime ?? 0,
+    };
+  });
+}
+
+export function teamResourceMonths(
+  plan: ReturnType<typeof annualResourcePlan>,
+  memberIds: readonly string[],
+  availability?: ResourcePlanSettings["availability"],
+  workingCapacity?: ReadonlyMap<string, number[]>,
+  unfilteredHours?: ReadonlyMap<string, number[]>,
+) {
+  return plan.capacity.map((fullCapacity, month) => {
+    const capacity = fullCapacity ? memberIds.reduce((sum, id) =>
+      sum + (workingCapacity?.get(id)?.[month] ?? fullCapacity) / fullCapacity * (availability?.[id] ?? 100) / 100, 0) : 0;
+    const hours = memberIds.reduce((sum, id) => sum + (unfilteredHours
+      ? unfilteredHours.get(id)?.[month] ?? 0 : plan.people.get(id)?.[month].hours ?? 0), 0);
+    const scheduled = hours / (fullCapacity || standardMonthHours);
+    return {
+      capacity,
+      scheduled,
+      idle: Math.max(0, capacity - scheduled),
+      overbooked: Math.max(0, scheduled - capacity),
+    };
+  });
+}
+
 export function packAnnualResourcePlan(plan: ReturnType<typeof annualResourcePlan>) {
   return {
     capacity: plan.capacity,
@@ -278,6 +364,7 @@ export type ResourcePlanOverview = {
   count: number;
   names: string[];
   plan: ReturnType<typeof packAnnualResourcePlan>;
+  teamHours?: [string, number[]][];
 };
 
 export function unpackAnnualResourcePlan(plan: ReturnType<typeof packAnnualResourcePlan>): ReturnType<typeof annualResourcePlan> {

@@ -246,7 +246,7 @@ import {
 import { NOTIFICATION_FIELDS, NOTIFICATION_FIELD_VALUES, notificationFields } from "./notification-fields";
 import { inboxNotifications, notificationBulk, unreadNotifications } from "./notification-inbox";
 import { appRows, presentRows, rowsCursor, slimRow } from "./row-delta";
-import { annualResourcePlan, initialResourcePlanYear, isResourcePlan, packAnnualResourcePlan, planPersonId, resourcePlanRowsForYear, resourceRoles, type ResourcePlanOverview } from "./resource-plan";
+import { annualResourcePlan, exceedsResourceDeparture, resourceScheduleChanged, monthlyAllocations, monthlyAllocationKey, resourcePersonMonth, initialResourcePlanYear, isInternalResourceActivity, isResourcePlan, packAnnualResourcePlan, planPersonId, resourcePlanRowsForYear, resourceRoles, type ResourcePlanOverview } from "./resource-plan";
 import { estimateProjectCosts } from "./resource-contracts";
 import { queryRows } from "./database";
 import { assignProjectNumber, updateContractProject, removeContractProject, removeResourceContract, contractFinance, contractProjects, linkContractProject, numberedContractProjects, saveResourceContract, saveResourceRate } from "./resource-contract-store";
@@ -350,7 +350,7 @@ import { applyTemplate, fillNewRecord, prepareManualApply, rawTemplate, storeTem
 import { z } from "zod";
 import * as Y from "yjs";
 import { todayFavoriteIds, setTodayFavorite } from "./today-favorites";
-import { all, one, run, id, transaction, transactionKeepingRefusals, audit, db, nowText, sql, lockMembership } from "./db";
+import { all, one, run, id, transaction, transactionKeepingRefusals, audit, db, nowText, sql, lockFor, lockMembership } from "./db";
 import { convertFormattedValues } from "./formatted-text";
 import { applyOptionRenames } from "./option-renames-server";
 import { optionRenamesSchema } from "./option-renames";
@@ -817,10 +817,17 @@ async function summarizeResourcePlan(
   const subset = queryRows(candidates, fields, view,
     query, { ...relations.related, [page.id]: visible }, relations.relatedSchemas, new Date(filterClock ?? Date.now()),
     { members: planMembers, sprints: data.settings?.sprints, me: user.id });
+  const calendars = await savedHolidayCalendars();
+  const roles = data.settings?.resourcePlan?.roles;
+  const plan = annualResourcePlan(subset, year, roles, calendars);
   return {
     year, viewId: view.id, query, count: subset.length,
+    ...(subset.length !== candidates.length ? {
+      teamHours: [...annualResourcePlan(candidates, year, roles, calendars).people]
+        .map(([id, months]): [string, number[]] => [id, months.map(({ hours }) => hours)]),
+    } : {}),
     names: [...new Set(visible.flatMap(({ cells }) => typeof cells.title === "string" && cells.title.trim() ? [cells.title.trim()] : []))],
-    plan: packAnnualResourcePlan(annualResourcePlan(subset, year, data.settings?.resourcePlan?.roles, await savedHolidayCalendars())),
+    plan: packAnnualResourcePlan(plan),
   };
 }
 
@@ -1321,6 +1328,20 @@ async function runCommand(
   const afterCommit: (() => unknown)[] = [];
   const hasProjectRows = async (pageId: string, name: string) =>
     (await rows(pageId)).some(({ cells }) => typeof cells.title === "string" && cells.title.trim() === name);
+  const lockResourceRows = (pageId: string) => lockFor(`resource-plan:${pageId}`);
+  const assertResourceRow = async (pageId: string, cells: Record<string, unknown>, before?: Record<string, unknown>, rowId?: string) => {
+    const plan = await database(pageId);
+    if (!isResourcePlan(plan)) return;
+    await lockResourceRows(pageId);
+    const departures = (await databaseSettings(pageId)).resourcePlan?.departures;
+    if ((!before || resourceScheduleChanged(before, cells)) && exceedsResourceDeparture(cells, departures)) throw new HttpError(409, "This allocation runs past the person's last working day.");
+    const year = Number(String(cells.start ?? cells.week ?? "").slice(0, 4));
+    if (!Number.isInteger(year) || year < 1 || year > 9998) return;
+    const key = [...monthlyAllocations([{ cells }], year, departures).keys()][0];
+    if (!key || (before && monthlyAllocations([{ cells: before }], year, departures).has(key))) return;
+    if (monthlyAllocations((await rows(pageId)).filter((row) => row.id !== rowId), year, departures).has(key))
+      throw new HttpError(409, "A monthly allocation already exists for this person and activity.");
+  };
   const requireUnusedResourceProject = async (pageId: string, name: string) => {
     const trashed = await all<{ payload: string }>("SELECT payload FROM row_trash WHERE page_id=?", pageId);
     if (await hasProjectRows(pageId, name) || trashed.some(({ payload }) => {
@@ -1331,6 +1352,7 @@ async function runCommand(
   };
   const renameResourceProject = async (p: Page, from: string, to: string) => {
     if (from === to) return;
+    if (isInternalResourceActivity(to)) throw new HttpError(409, "This name is reserved for internal scheduling.");
     const plan = await database(p.id);
     const settings = plan.settings?.resourcePlan;
     if (settings?.projects?.includes(to) || (await contractProjects(p.id)).some(({ name }) => name === to) || await hasProjectRows(p.id, to))
@@ -3728,18 +3750,22 @@ async function runCommand(
         break;
       }
       case "row.schedule":
+        if (isResourcePlan(await database((await write()).id))) await lockResourceRows(pid());
         result = await scheduleRow(user, pid(), b);
         break;
       case "timeline.cascade":
+        if (isResourcePlan(await database((await write()).id))) await lockResourceRows(pid());
         result = await cascadeTimeline(user, pid(), b);
         break;
       case "timeline.link":
+        if (isResourcePlan(await database((await write()).id))) await lockResourceRows(pid());
         result = await linkTimeline(user, pid(), b);
         break;
       case "timeline.unlink":
         result = await unlinkTimeline(user, pid(), b);
         break;
       case "timeline.restore":
+        if (isResourcePlan(await database((await write()).id))) await lockResourceRows(pid());
         result = await restoreTimeline(user, pid(), b);
         break;
       // The workspace's bibliography (citations).
@@ -3763,7 +3789,9 @@ async function runCommand(
         result = await bulkRows(user, pid(), b);
         break;
       case "row.create": {
-        await autoDatabaseSnapshot(user, await write());
+        const p = await write();
+        if (isResourcePlan(await database(p.id))) await lockResourceRows(p.id);
+        await autoDatabaseSnapshot(user, p);
         const selectedTemplate = await selectedRowTemplate(pid(), b.templateId);
         // A template opened for editing keeps its placeholders, with the
         // properties' current names (lib/record-template-apply.ts).
@@ -3812,7 +3840,9 @@ async function runCommand(
         const cells = await contactCellsFor(pid(), (await database(pid())).fields, {}, withDefault, Object.keys(given));
         // People in their property's shape (#535): a list with "Mehrere
         // Personen", else one id – whatever the template or caller gave.
-        const rowFields = (await database(pid())).fields;
+        const rowDatabase = await database(pid());
+        const rowFields = rowDatabase.fields;
+        if (isResourcePlan(rowDatabase) && withinTransaction && b.resourcePlanMonthly === true) cells._resourcePlanMonthly = true;
         for (const f of rowFields) {
           if (f.type !== "person" || cells[f.id] == null) continue;
           const ids = personIds(cells[f.id]);
@@ -3843,6 +3873,7 @@ async function runCommand(
           )
             throw new HttpError(409, "Diese Kennung ist bereits vergeben.");
         }
+        await assertResourceRow(pid(), cells);
         await run(
           "INSERT INTO rows(id,page_id,cells,position,created_by,updated_by) VALUES(?,?,?,?,?,?)",
           rid,
@@ -4071,6 +4102,7 @@ async function runCommand(
       }
       case "row.update": {
         const p = await write();
+        if (isResourcePlan(await database(p.id))) await lockResourceRows(p.id);
         const rid = uuid.parse(b.rowId),
           row = await one<{
             id: string;
@@ -4103,6 +4135,9 @@ async function runCommand(
         const fieldsNow = (await database(pid())).fields;
         const patch = await validateCellPatch(user, p, fieldsNow, b.cells || {}, before);
         const cells = await contactCellsFor(pid(), fieldsNow, before, { ...before, ...patch }, Object.keys(patch));
+        if (withinTransaction && b.resourcePlanMonthly === true && isResourcePlan(await database(pid()))) cells._resourcePlanMonthly = true;
+        if (before.title !== cells.title || resourceScheduleChanged(before, cells))
+          await assertResourceRow(pid(), cells, before, rid);
         if (JSON.stringify(cells).length > 200000)
           throw new HttpError(413, "Datensatz zu groß.");
         await run(
@@ -4124,6 +4159,7 @@ async function runCommand(
       }
       case "row.delete": {
         const p = await write();
+        if (isResourcePlan(await database(p.id))) await lockResourceRows(p.id);
         await requireRow(user, p.id, uuid.parse(b.rowId), true);
         await autoDatabaseSnapshot(user, p);
         await trashRow(user, p, uuid.parse(b.rowId));
@@ -4131,7 +4167,7 @@ async function runCommand(
         break;
       }
       case "row.trash.restore":
-        result = await restoreTrashedRow(user, b);
+        result = await restoreTrashedRow(user, b, assertResourceRow);
         break;
       case "admin.resourceContracts.read":
       case "admin.resourceContracts.create":
@@ -4177,12 +4213,71 @@ async function runCommand(
         result = { ...finance, projects, costs };
         break;
       }
+      case "resourcePlan.allocate": {
+        const p = await write();
+        await lockResourceRows(p.id);
+        const plan = await database(p.id);
+        if (!isResourcePlan(plan)) throw new HttpError(400, "A resource plan is required.");
+        const { project, person, year, month, hours } = z.object({
+          project: z.string().trim().min(1).max(200), person: z.string().min(1).max(100),
+          year: z.number().int().min(1).max(9998), month: z.number().int().min(0).max(11),
+          hours: z.number().finite().positive().max(1000000),
+        }).parse(b.allocation);
+        const settings = plan.settings?.resourcePlan ?? {};
+        const extra = settings.extraPeople?.[person];
+        if (extra?.archived || settings.excludedMembers?.includes(person) ||
+          !(extra || await one("SELECT 1 FROM members WHERE workspace_id=? AND user_id=?", p.workspace_id, person)))
+          throw new HttpError(409, "This person is no longer in the resource pool.");
+        const interval = resourcePersonMonth(year, month, settings.departures?.[person]?.lastDay);
+        if (!interval) throw new HttpError(409, "This allocation runs past the person's last working day.");
+        const startField = plan.fields.some((field) => field.id === "start") ? "start" : "week";
+        if (!plan.fields.some((field) => field.id === "end" && field.type === "date"))
+          throw new HttpError(400, "An end date field is required for monthly allocations.");
+        await assertFieldsWritable(user, p, plan.fields, ["title", "person", "hours", startField, "end"]);
+        const key = monthlyAllocationKey(project, person, interval.start);
+        const matches = (await rows(p.id)).filter((row) => (row.cells.start ?? row.cells.week) === interval.start &&
+          monthlyAllocations([row], year, settings.departures).has(key));
+        if (matches.length > 1) throw new HttpError(409, "Duplicate monthly allocations exist. Review the existing rows before editing.");
+        const existing = matches[0];
+        if (existing) {
+          await command(user, { action: "row.update", pageId: p.id, rowId: existing.id, version: existing.version,
+            cells: { hours, end: interval.end }, resourcePlanMonthly: true }, true, undefined, afterCommit);
+          result = { id: existing.id };
+        } else {
+          result = await command(user, { action: "row.create", pageId: p.id, templateId: null, filterCells: b.filterCells, resourcePlanMonthly: true,
+            cells: { title: project, person, [startField]: interval.start, end: interval.end, hours } }, true, undefined, afterCommit);
+        }
+        break;
+      }
+      case "resourcePlan.person.departure": {
+        const p = await write();
+        await lockResourceRows(p.id);
+        const plan = await database(p.id);
+        if (!isResourcePlan(plan)) throw new HttpError(400, "A resource plan is required.");
+        const { personId, lastDay } = z.object({ personId: z.string().min(1).max(100), lastDay: z.iso.date().nullable() }).parse(b);
+        const settings = plan.settings?.resourcePlan ?? {};
+        const extra = settings.extraPeople?.[personId];
+        const account = extra ? null : await one<{ name: string }>(
+          "SELECT u.name FROM users u JOIN members m ON u.id=m.user_id WHERE m.workspace_id=? AND m.user_id=?", p.workspace_id, personId);
+        const name = extra?.name ?? account?.name ?? settings.departures?.[personId]?.name;
+        if (!name || extra?.kind === "vacancy") throw new HttpError(404, "Resource person not found.");
+        const departures = { ...settings.departures };
+        if (lastDay) departures[personId] = { lastDay, name };
+        else delete departures[personId];
+        await autoDatabaseSnapshot(user, p);
+        const saved = await updateDatabaseSettings(user, p, plan.fields, { resourcePlan: { ...settings, departures } });
+        const affectedRows = lastDay ? (await rows(p.id)).filter(({ cells }) =>
+          personIds(cells.person).includes(personId) && exceedsResourceDeparture({ ...cells, person: personId }, departures)).length : 0;
+        result = { personId, resourcePlan: saved.resourcePlan, affectedRows };
+        break;
+      }
       case "resourcePlan.project.update":
       case "resourcePlan.project.delete": {
         const p = await write();
         const plan = await database(p.id);
         if (!isResourcePlan(plan)) throw new HttpError(400, "A resource plan is required.");
         const { current, name } = z.object({ current: z.string().trim().min(1).max(200), name: z.string().trim().min(1).max(200).optional() }).parse(b.project);
+        if (isInternalResourceActivity(current)) throw new HttpError(409, "Internal scheduling activities cannot be changed as projects.");
         const settings = plan.settings?.resourcePlan ?? {};
         if ((await contractProjects(p.id)).some((project) => project.name === current))
           throw new HttpError(409, "Manage this project from the contract view.");
@@ -4204,6 +4299,7 @@ async function runCommand(
       case "resourcePlan.person.remove":
       case "resourcePlan.person.restore": {
         const p = await write();
+        await lockResourceRows(p.id);
         const plan = await database(p.id);
         if (!isResourcePlan(plan)) throw new HttpError(400, "A resource plan is required.");
         const mode = action.slice("resourcePlan.person.".length);
@@ -4253,10 +4349,15 @@ async function runCommand(
       case "database.settings": {
         // Optional settings (done rule, workflow, automations, sprints …).
         const p = await write();
+        const patch = z.record(z.string(), z.unknown()).parse(b.settings);
+        if ("resourcePlan" in patch) await lockResourceRows(p.id);
         await autoDatabaseSnapshot(user, p);
         const before = (await database(p.id)).fields;
-        const wasLocked = commentsLockedBy(await databaseSettings(p.id));
-        const saved = await updateDatabaseSettings(user, p, before, b.settings);
+        const settings = await databaseSettings(p.id);
+        const wasLocked = commentsLockedBy(settings);
+        if (patch.resourcePlan && settings.resourcePlan?.departures)
+          patch.resourcePlan = { ...z.record(z.string(), z.unknown()).parse(patch.resourcePlan), departures: settings.resourcePlan.departures };
+        const saved = await updateDatabaseSettings(user, p, before, patch);
         // Switched on (#1090): the existing record comments are stamped and
         // stay so, also when it is switched off again.
         if (!wasLocked && commentsLockedBy(saved)) await stampLockedComments(p.id);

@@ -29,7 +29,7 @@ import { parentField, treeOrder } from "@/lib/subtasks";
 import { LOCALE_TAG } from "@/lib/locale-tag";
 import { useLocale, useT } from "./i18n";
 import { expandRow } from "./page-rows";
-import { findMonthlyAllocation, type ResourcePlanOverview, initialResourcePlanYear, isResourcePlan, resourcePlanMonth, resourcePlanRowsForYear, resourcePlanTimeline } from "@/lib/resource-plan";
+import { type ResourcePlanOverview, initialResourcePlanYear, isResourcePlan, resourcePlanMonth, resourcePlanRowsForYear, resourcePlanTimeline } from "@/lib/resource-plan";
 import { ResourcePlanSummary } from "./resource-plan-summary";
 import { confirmAsk, confirmDanger } from "./confirm-dialog";
 import { Select } from "./select";
@@ -664,8 +664,13 @@ function DatabaseViewBody({
   const chinese = locale === "zh" || locale === "zh-Hant";
   const showResourcePlan = !compact && routeNavigation && isResourcePlan(inputData.database);
   const extraPeople = inputData.database.settings?.resourcePlan?.extraPeople;
-  const members = useMemo(() => extraPeople ? [...accountMembers, ...Object.entries(extraPeople).map(([id, { name }]) =>
-    ({ id, name, email: "", disabled: 0, created_at: "" }))] : accountMembers, [accountMembers, extraPeople]);
+  const departures = inputData.database.settings?.resourcePlan?.departures;
+  const members = useMemo(() => {
+    const known = new Set(accountMembers.map(({ id }) => id));
+    const former = Object.entries(departures ?? {}).filter(([id]) => !known.has(id) && !extraPeople?.[id]);
+    return [...accountMembers, ...[...Object.entries(extraPeople ?? {}), ...former].map(([id, { name }]) =>
+      ({ id, name, email: "", disabled: 0, created_at: "" }))];
+  }, [accountMembers, extraPeople, departures]);
   const initialOverview = inputData.resourceOverview;
   const resourceRevision = inputData.resourceRevision;
   const [resourceRows, setResourceRows] = useState<{ key: string; rows: Row[] } | null>(null);
@@ -5238,29 +5243,16 @@ function DatabaseViewBody({
           paged={!!data.rowsPaged}
           onManagePerson={editable ? async (operation, input) => await act({ action: `resourcePlan.person.${operation}`, ...input }) as
             { personId: string; resourcePlan: import("@/lib/resource-plan").ResourcePlanSettings } | null : undefined}
+          onDeparture={editable ? async (personId, lastDay) => await act({ action: "resourcePlan.person.departure", personId, lastDay }) as
+            { personId: string; resourcePlan: import("@/lib/resource-plan").ResourcePlanSettings; affectedRows: number } | null : undefined}
           onManageProject={editable ? async (operation, project) => !!(await act({ action: `resourcePlan.project.${operation}`, project })) : undefined}
           onSave={editable ? async (resourcePlan) => !!(await act({ action: "database.settings", settings: { resourcePlan } })) : undefined}
           onAllocate={editable && fields.some((field) => field.id === "end" && field.type === "date") &&
             ["title", "person", "hours", "start", "week", "end"].every((id) => !data.readOnlyFields?.includes(id))
-            ? async (allocation) => {
-              const matches = loadPlanMonth ? await loadPlanMonth(allocation.project, allocation.month) : rowsNow.current;
-              const existing = findMonthlyAllocation(matches, allocation);
-              if (existing) return !!(await act({
-                action: "row.update",
-                rowId: existing.id,
-                version: existing.version,
-                base: patchBase(existing.cells, { hours: allocation.hours }),
-                cells: { hours: allocation.hours },
-              }));
-              const { start, end } = resourcePlanMonth(allocation.year, allocation.month);
-              return !!(await createRow({
-                title: allocation.project,
-                person: allocation.person,
-                [fields.some((field) => field.id === "start") ? "start" : "week"]: start,
-                end,
-                hours: allocation.hours,
-              }, false, null));
-            }
+            ? async (allocation) => !!(await act({
+              action: "resourcePlan.allocate", allocation,
+              filterCells: cellsFromFilters(fields, resolveMe(view, fields, userId), data.readOnlyFields),
+            }))
             : undefined}
           onTimeline={views.some((item) => item.id === "resourceTimeline") || (editable && viewEditable && allowFieldChanges) ? async () => {
             const existing = views.find((item) => item.id === "resourceTimeline");

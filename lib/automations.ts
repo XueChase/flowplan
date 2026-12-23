@@ -1,3 +1,4 @@
+import { exceedsResourceDeparture, resourceScheduleChanged } from "./resource-plan";
 // Workflow rules and automations: run on the server after a record was
 // created or changed, inside the same transaction. A workflow violation
 // throws and so undoes the change; automations add their changes in one
@@ -133,6 +134,8 @@ export async function recordStatusChange(pageId: string, rowId: string, fields: 
 // automations. `user` is null for guests and the Git connection.
 export async function rowChanged(user: Identity | null | "system", page: Page, rowId: string, before: Cells, after: Cells, fields?: Field[]) {
   const settings = await databaseSettings(page.id);
+  if (settings.resourcePlan?.departures && resourceScheduleChanged(before, after) && exceedsResourceDeparture(after, settings.resourcePlan.departures))
+    throw new HttpError(409, "This allocation runs past the person's last working day.");
   const props = fields || (JSON.parse((await one<{ fields: string }>("SELECT fields FROM databases WHERE page_id=?", page.id))!.fields) as Field[]);
   // Properties an LDAP directory keeps stay as it says (lib/contacts.ts).
   if (user !== "system") await assertContactWritable(page.id, rowId, before, after);

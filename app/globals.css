@@ -48355,7 +48355,7 @@ form.resource-project-create > .button {
   scroll-margin-block-start: var(--modal-heading-bottom, 4rem);
 }
 .resource-pool-dialog .resource-pool-row {
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) 3.75rem;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) 5.65rem;
   min-height: 2.6rem;
 }
 .resource-pool-dialog .resource-pool-name small {
@@ -48406,4 +48406,62 @@ form.resource-project-create > .button {
   .resource-pool-dialog .resource-pool-row .resource-pool-slider {
     grid-area: 2 / 2;
   }
+}
+
+.resource-person-work-breakdown {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: .12rem .55rem;
+  margin-block-start: .2rem;
+  font-size: .76rem;
+  color: var(--muted);
+}
+.resource-person-work-breakdown b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.resource-person-work-warnings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 .45rem;
+}
+.resource-person-work-warnings [data-work-warning="overbooked"] {
+  color: var(--text);
+}
+.resource-person-work-warnings [data-work-warning="overtime"] {
+  color: var(--danger);
+}
+.resource-person-detail-breakdown {
+  padding: .6rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.resource-person-detail-breakdown .resource-person-work-breakdown {
+  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+  margin: 0;
+}
+.resource-person-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-block: .6rem;
+}
+.resource-person-detail-link .resource-person-work-total {
+  display: inline;
+  margin-inline-start: .35rem;
+  color: var(--muted);
+}
+
+.resource-plan-scroll .resource-team-idle > th,
+.resource-plan-scroll .resource-team-idle > td:not([data-tone]) {
+  background: var(--surface);
+}
+.resource-plan-scroll .resource-team-idle small {
+  color: var(--muted);
+}
+
+.resource-pool-departure-help {
+  flex-basis: 100%;
+  order: 1;
+  color: var(--muted);
 }

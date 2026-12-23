@@ -1,3 +1,4 @@
+import { isInternalResourceActivity } from "./resource-plan";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { HttpError } from "./auth";
@@ -76,6 +77,7 @@ export async function saveResourceContract(pageId: string, input: unknown, edit:
 
 export async function linkContractProject(pageId: string, input: unknown) {
   const { number, ...project } = newContractProjectSchema.parse(input);
+  if (isInternalResourceActivity(project.name)) throw new HttpError(409, "This name is reserved for internal scheduling.");
   if (!(await one("SELECT 1 FROM resource_contract_entries WHERE page_id=? AND kind='contract' AND entry_key=?", pageId, project.contractNumber)))
     throw new HttpError(404, "Contract not found.");
   const record: ContractProject = { ...project, id: randomUUID() };
