@@ -5236,6 +5236,8 @@ function DatabaseViewBody({
           members={members}
           settings={data.database.settings?.resourcePlan ?? {}}
           paged={!!data.rowsPaged}
+          onAddPerson={editable ? async (person) => await act({ action: "resourcePlan.person.add", person }) as
+            { personId: string; resourcePlan: import("@/lib/resource-plan").ResourcePlanSettings } | null : undefined}
           onSave={editable ? async (resourcePlan) => !!(await act({ action: "database.settings", settings: { resourcePlan } })) : undefined}
           onAllocate={editable && fields.some((field) => field.id === "end" && field.type === "date") &&
             ["title", "person", "hours", "start", "week", "end"].every((id) => !data.readOnlyFields?.includes(id))

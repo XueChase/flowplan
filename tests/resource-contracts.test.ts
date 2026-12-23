@@ -102,12 +102,15 @@ test("resource contracts are private and projects appear in the shared resource 
     const page = await pageData(member, pageId);
     assert.match(JSON.stringify(page), /"contractProjectNames":\["Delivery","Legacy"\]/);
     assert.doesNotMatch(JSON.stringify(page), /12345|PRJ-001|PRJ-002|"amountCents"|"contractNumber"/);
-    const outsider = `plan-person:${id()}`;
-    const vacant = `plan-person:${id()}`;
-    await post({ action: "database.settings", settings: { resourcePlan: {
-      extraPeople: { [outsider]: { name: "External QA", kind: "manual" }, [vacant]: { name: "Open designer", kind: "vacancy" } },
-      roles: { [outsider]: "qa", [vacant]: "ui" },
-    } } });
+    const { personId: outsider } = await post({ action: "resourcePlan.person.add",
+      person: { name: "External QA", kind: "manual", role: "qa" },
+    }) as { personId: string };
+    const { personId: vacant, resourcePlan } = await post({ action: "resourcePlan.person.add",
+      person: { name: "Open designer", kind: "vacancy", role: "ui" },
+    }) as { personId: string; resourcePlan: import("../lib/resource-plan").ResourcePlanSettings };
+    assert.equal(resourcePlan.extraPeople?.[outsider]?.kind, "manual");
+    assert.equal(resourcePlan.extraPeople?.[vacant]?.kind, "vacancy");
+    assert.equal(resourcePlan.roles?.[vacant], "ui");
     const tentative = await post({ action: "admin.resourceContracts.project",
       project: { contractNumber: "C1", name: "Tentative implementation", number: "PRJ-004", tentative: true },
     }) as import("../lib/resource-contracts").ContractManagement;

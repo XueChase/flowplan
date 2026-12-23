@@ -40,7 +40,7 @@ function inspectProjectMix(point: ProjectMonth | undefined, targets: NonNullable
   return { roles, status, unassigned };
 }
 
-export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractProjectNames, onContractCommand, overview, revision, loadMonth, onError, loading, year, onYear, members, settings, paged, onSave, onAllocate, onTimeline }: {
+export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractProjectNames, onContractCommand, overview, revision, loadMonth, onError, loading, year, onYear, members, settings, paged, onSave, onAddPerson, onAllocate, onTimeline }: {
   rows: Row[];
   allRows: Row[];
   holidayCalendars?: HolidayCalendarYear[];
@@ -57,6 +57,8 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
   members: Pick<User, "id" | "name">[];
   settings: ResourcePlanSettings;
   paged: boolean;
+  onAddPerson?: (person: { name: string; kind: "manual" | "vacancy"; role: ResourceRole }) =>
+    Promise<{ personId: string; resourcePlan: ResourcePlanSettings } | null>;
   onSave?: (settings: ResourcePlanSettings) => Promise<boolean>;
   onAllocate?: (allocation: ResourceMonthAllocation) => Promise<boolean>;
   onTimeline?: () => Promise<unknown> | void;
@@ -70,6 +72,7 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
   const [recentPeople, setRecentPeople] = useState<string[]>([]);
   const [avatarStrip, setAvatarStrip] = useState<HTMLDivElement | null>(null);
   const [avatarLimit, setAvatarLimit] = useState(4);
+  const [poolMessage, setPoolMessage] = useState("");
   const [extraKind, setExtraKind] = useState<"manual" | "vacancy" | null>(null);
   const [poolOpen, setPoolOpen] = useState(false);
   const [dragPerson, setDragPerson] = useState<string | null>(null);
@@ -239,7 +242,7 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
             <Plus size={15} aria-hidden="true" />{t("新建项目", "New project")}
           </button>}
           {onTimeline && <button className="button" type="button" onClick={() => void onTimeline()}>{t("排期时间轴", "Schedule")}</button>}
-          <button className="button" type="button" onClick={() => setSettingsOpen(true)}>{t("资源池", "Resource pool")}</button>
+          <button className="button" type="button" onClick={() => { setPoolMessage(""); setSettingsOpen(true); }}>{t("资源池", "Resource pool")}</button>
           <div className="resource-plan-perspectives" role="group" aria-label={t("统计视角", "Summary perspective")}>
             <button className="button" type="button" aria-label={t("人员视角", "People view")} aria-pressed={perspective === "people"} onClick={() => setPerspective("people")}>{t("人员", "People")}</button>
             <button className="button" type="button" aria-label={t("项目视角", "Projects view")} aria-pressed={perspective === "projects"} onClick={() => setPerspective("projects")}>{t("项目", "Projects")}</button>
@@ -451,23 +454,34 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
           setSettingsOpen(false);
         }
       }}>
-        {onSave && <div className="resource-project-create">
+        {onAddPerson && <div className="resource-project-create">
           <button type="button" className="button" disabled={saving} onClick={() => setExtraKind("manual")}>{t("添加无账号人员", "Add person without an account")}</button>
           <button type="button" className="button" disabled={saving} onClick={() => setExtraKind("vacancy")}>{t("添加待招聘岗位", "Add open position")}</button>
         </div>}
-        {extraKind && <form className="resource-project-create" key={extraKind} onSubmit={(event) => {
+        {poolMessage && <p role="status">{poolMessage}</p>}
+        {extraKind && onAddPerson && <form className="resource-project-create" key={extraKind} onSubmit={async (event) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
           const name = String(form.get("name") ?? "").trim();
           const role = resourceRoles.find((item) => item === form.get("role"));
-          if (!name || !role) return;
-          const id = `plan-person:${crypto.randomUUID()}`;
-          setDraft({
-            ...active,
-            extraPeople: { ...active.extraPeople, [id]: { name, kind: extraKind } },
-            roles: { ...active.roles, [id]: role },
-          });
-          setExtraKind(null);
+          if (!name || !role || saving) return;
+          setSaving(true);
+          setPoolMessage("");
+          try {
+            const result = await onAddPerson({ name, role, kind: extraKind });
+            if (!result) return;
+            const person = result.resourcePlan.extraPeople?.[result.personId];
+            if (person) setDraft((previous) => previous ? {
+              ...previous,
+              extraPeople: { ...result.resourcePlan.extraPeople, ...previous.extraPeople },
+              roles: { ...previous.roles, [result.personId]: role },
+            } : null);
+            rememberPerson(result.personId);
+            setExtraKind(null);
+            setPoolMessage(t(`${name} 已保存，可用于项目排期。`, `${name} was saved and can be scheduled.`));
+          } finally {
+            setSaving(false);
+          }
         }}>
           <label>{extraKind === "manual" ? t("人员姓名", "Person name") : t("岗位占位名称", "Position name")}
             <input name="name" required maxLength={80} />
@@ -476,7 +490,8 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
             <option value="" disabled>{t("选择岗位", "Choose role")}</option>
             {resourceRoles.map((role) => <option key={role} value={role}>{roleLabel(role)}</option>)}
           </Select></label>
-          <button className="button" type="submit">{t("加入资源池", "Add to pool")}</button>
+          <button className="button primary" type="submit" disabled={saving}>{t("保存并加入", "Save and add")}</button>
+          <button className="button" type="button" disabled={saving} onClick={() => setExtraKind(null)}>{t("取消新增", "Cancel add")}</button>
         </form>}
         <fieldset className="resource-pool" disabled={!onSave || saving}>
           <legend>{t("资源成员", "Pool members")} · {poolMembers.length}</legend>
@@ -528,7 +543,7 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
           </fieldset>
         </details>
         {onSave && <div className="modal-actions">
-          <button type="button" className="button primary" disabled={saving || !draft} onClick={async () => {
+          <button type="button" className="button primary" disabled={saving || !draft || !!extraKind} onClick={async () => {
             if (!draft) return;
             setSaving(true);
             try {

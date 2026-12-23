@@ -246,7 +246,7 @@ import {
 import { NOTIFICATION_FIELDS, NOTIFICATION_FIELD_VALUES, notificationFields } from "./notification-fields";
 import { inboxNotifications, notificationBulk, unreadNotifications } from "./notification-inbox";
 import { appRows, presentRows, rowsCursor, slimRow } from "./row-delta";
-import { annualResourcePlan, initialResourcePlanYear, isResourcePlan, packAnnualResourcePlan, planPersonId, resourcePlanRowsForYear, type ResourcePlanOverview } from "./resource-plan";
+import { annualResourcePlan, initialResourcePlanYear, isResourcePlan, packAnnualResourcePlan, planPersonId, resourcePlanRowsForYear, resourceRoles, type ResourcePlanOverview } from "./resource-plan";
 import { estimateProjectCosts } from "./resource-contracts";
 import { queryRows } from "./database";
 import { assignProjectNumber, confirmContractProject, contractFinance, contractProjects, linkContractProject, numberedContractProjects, saveResourceContract, saveResourceRate } from "./resource-contract-store";
@@ -4141,6 +4141,26 @@ async function runCommand(
         const costs = complete ? [...estimateProjectCosts(await visibleRows(user, p, await rows(p.id)), projects, finance.rates, await savedHolidayCalendars())]
           .map(([name, cost]) => [name, { ...cost, people: [...cost.people] }] as const) : null;
         result = { ...finance, projects, costs };
+        break;
+      }
+      case "resourcePlan.person.add": {
+        const p = await write();
+        const plan = await database(p.id);
+        if (!isResourcePlan(plan)) throw new HttpError(400, "A resource plan is required.");
+        const { name, kind, role } = z.object({
+          name: z.string().trim().min(1).max(80),
+          kind: z.enum(["manual", "vacancy"]),
+          role: z.enum(resourceRoles),
+        }).parse(b.person);
+        const settings = (await databaseSettings(p.id)).resourcePlan ?? {};
+        const personId = `plan-person:${id()}`;
+        await autoDatabaseSnapshot(user, p);
+        const saved = await updateDatabaseSettings(user, p, plan.fields, { resourcePlan: {
+          ...settings,
+          extraPeople: { ...settings.extraPeople, [personId]: { name, kind } },
+          roles: { ...settings.roles, [personId]: role },
+        } });
+        result = { personId, resourcePlan: saved.resourcePlan };
         break;
       }
       case "database.settings": {
