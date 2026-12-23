@@ -1,3 +1,4 @@
+import { planPersonId } from "./resource-plan";
 import { numberCell } from "./field-format";
 import { ROWS_BULK_MAX } from "./bulk-limits";
 import {
@@ -229,8 +230,11 @@ export async function validateCellPatch(
       const ids = personIds(z.union([z.string().max(100), z.array(z.string().max(100)).max(MAX_PEOPLE)]).parse(value));
       if (!isMultiPerson(f) && ids.length > 1)
         throw new HttpError(400, ONE_PERSON_MESSAGE);
+      const extraPeople = key === "person" && ids.some((uid) => planPersonId.test(uid))
+        ? (await (await import("./database-settings")).databaseSettings(page.id)).resourcePlan?.extraPeople
+        : undefined;
       for (const uid of ids)
-        if (!(await one("SELECT user_id FROM members WHERE workspace_id=? AND user_id=?", page.workspace_id, uid)))
+        if (!Object.hasOwn(extraPeople ?? {}, uid) && !(await one("SELECT user_id FROM members WHERE workspace_id=? AND user_id=?", page.workspace_id, uid)))
           throw new HttpError(400, "Mitglied fehlt.");
       result[key] = personCell(f, ids);
     } else if (f.type === "aliases") result[key] = parseAliases(value);

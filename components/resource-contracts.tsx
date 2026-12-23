@@ -29,6 +29,9 @@ export function ResourceContracts({ members, names, revision, command, onClose }
   const [selected, select] = useState("");
   const [signedOn, setSignedOn] = useState("");
   const [editing, setEditing] = useState<"new" | "edit" | null>(null);
+  const [preset, setPreset] = useState("");
+  const [projectName, setProjectName] = useState("");
+  const [projectNumber, setProjectNumber] = useState("");
   const [showRates, setShowRates] = useState(false);
   const [effectiveOn, setEffectiveOn] = useState("");
   const listId = useId();
@@ -65,6 +68,9 @@ export function ResourceContracts({ members, names, revision, command, onClose }
   function chooseContract(number: string) {
     select(number);
     setEditing(null);
+    setPreset("");
+    setProjectName("");
+    setProjectNumber("");
   }
 
   async function save(input: Record<string, unknown>, done?: () => void) {
@@ -210,11 +216,32 @@ export function ResourceContracts({ members, names, revision, command, onClose }
             const form = event.currentTarget;
             const fields = new FormData(form);
             void save({ action: "admin.resourceContracts.project", project: {
-              contractNumber: contract.number, name: fields.get("project"), number: fields.get("projectNumber"),
-            } }, () => form.reset());
+              contractNumber: contract.number, name: fields.get("project"), number: fields.get("projectNumber"), tentative: !!preset,
+            } }, () => chooseContract(contract.number));
           }}>
-            <label>{t("项目编号", "Project number")}<input name="projectNumber" required maxLength={64} placeholder="PRJ-2027-001" /></label>
-            <label>{t("项目名称", "Project name")}<input list={listId} name="project" required maxLength={200}
+            <label>{t("项目预设", "Project preset")}<Select value={preset} onChange={(event) => {
+              const type = event.target.value;
+              setPreset(type);
+              if (!type) { setProjectName(""); setProjectNumber(""); return; }
+              const label = type === "delivery" ? t("交付实施", "Delivery")
+                : type === "support" ? t("运维支持", "Operations support") : t("待定项目", "Project to be defined");
+              let sequence = 1;
+              const prefix = contract.number.slice(0, 42).replace(/[^A-Za-z0-9_-]/g, "-");
+              const code = () => `PRJ-${prefix}-${type.toUpperCase()}-${sequence}`;
+              const name = () => `${contract.number.slice(0, 150)} · ${label} ${sequence}`;
+              while (names.includes(name()) || data.projects.some((project) => project.number === code().toUpperCase())) sequence++;
+              setProjectName(name());
+              setProjectNumber(code());
+            }}>
+              <option value="">{t("自定义项目", "Custom project")}</option>
+              <option value="pending">{t("待定项目", "Project to be defined")}</option>
+              <option value="delivery">{t("交付实施", "Delivery")}</option>
+              <option value="support">{t("运维支持", "Operations support")}</option>
+            </Select></label>
+            <label>{t("项目编号", "Project number")}<input name="projectNumber" required maxLength={64} placeholder="PRJ-2027-001"
+              value={projectNumber} onChange={(event) => setProjectNumber(event.target.value)} /></label>
+            <label>{t("项目名称", "Project name")}<input list={preset ? undefined : listId} name="project" required maxLength={200}
+              value={projectName} onChange={(event) => setProjectName(event.target.value)}
               placeholder={t("输入新名称或选择现有项目", "Enter a name or choose an existing project")} /></label>
             <datalist id={listId}>{unlinked.map((name) => <option key={name} value={name} />)}</datalist>
             <button className="button primary" disabled={busy}>{t("添加项目", "Add project")}</button>
@@ -222,10 +249,18 @@ export function ResourceContracts({ members, names, revision, command, onClose }
           {projectCosts.map(({ project, people }) => <details key={project.id} className={styles.project}>
             <summary><strong>{project.name}</strong> <small className={styles.projectCode} title={project.number}>
               {project.automaticNumber ? `${project.number.slice(0, 12)}…` : project.number}
-            </small><span>{people.length
+            </small>{project.tentative && <small className={styles.projectCode}> · {t("待确认", "Tentative")}</small>}<span>{people.length
               ? money.format(people.reduce((sum, [, cost]) => sum + cost.cents, 0) / 100)
               : t("暂无排期成本", "No planned cost")}</span></summary>
             <p className={styles.projectNumber}>{t("项目编号", "Project number")} <strong>{project.number}</strong></p>
+            {project.tentative && <form className={styles.form} onSubmit={(event) => {
+              event.preventDefault();
+              const name = new FormData(event.currentTarget).get("name");
+              void save({ action: "admin.resourceContracts.confirmProject", project: { projectId: project.id, name } });
+            }}>
+              <label>{t("正式项目名称", "Confirmed project name")}<input name="name" required maxLength={200} defaultValue={project.name} /></label>
+              <button className="button" disabled={busy}>{t("确认项目", "Confirm project")}</button>
+            </form>}
             {project.automaticNumber && <form className={styles.form} onSubmit={(event) => {
               event.preventDefault();
               const number = new FormData(event.currentTarget).get("number");

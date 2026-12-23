@@ -47999,8 +47999,8 @@ td > span > .required-missing:only-child {
 .resource-plan-avatars {
   display: flex;
   align-items: center;
-  flex: 1 1 14rem;
-  flex-wrap: wrap;
+  flex: 1 1 7.5rem;
+  flex-wrap: nowrap;
   gap: .3rem;
   min-width: 0;
   max-width: 100%;
@@ -48010,7 +48010,9 @@ td > span > .required-missing:only-child {
   display: inline-grid;
   place-items: center;
   flex: 0 0 auto;
-  padding: .15rem;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: 1px solid transparent;
   border-radius: 50%;
   background: transparent;
@@ -48145,6 +48147,55 @@ td > span > .required-missing:only-child {
   display: block;
   color: var(--muted);
 }
-.modal .resource-project-create {
-  align-items: end;
+form.resource-project-create {
+  align-items: flex-end;
 }
+form.resource-project-create > label {
+  flex: 1 1 8rem;
+  min-width: 0;
+  margin: 0;
+}
+form.resource-project-create > :is(input, .button),
+form.resource-project-create > label > :is(input, .fp-select) {
+  box-sizing: border-box;
+  height: 2.5rem;
+  min-height: 2.5rem;
+  margin-block: 0;
+}
+form.resource-project-create > .button {
+  padding-block: 0;
+}
+
+.resource-plan-all-people {
+  flex: 0 0 auto;
+}
+.resource-role-avatar {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+}
+.resource-role-avatar small {
+  position: absolute;
+  inset-block-end: -4px;
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: var(--bg);
+  font-size: 8px;
+  font-weight: 700;
+}
+.resource-role-avatar[data-role="pm"] { color: light-dark(#7347a2, #e2c6ff); }
+.resource-role-avatar[data-role="ba"] { color: light-dark(#2e659d, #acd7ff); }
+.resource-role-avatar[data-role="architecture"] { color: light-dark(#50712d, #c8eba2); }
+.resource-role-avatar[data-role="ui"] { color: light-dark(#a13d70, #ffc2df); }
+.resource-role-avatar[data-role="development"] { color: light-dark(#176d70, #9ce7e4); }
+.resource-role-avatar[data-role="qa"] { color: light-dark(#925415, #ffd096); }
+.resource-role-avatar[data-vacancy] { border-style: dashed; }

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { HttpError } from "./auth";
 import { all, one, run } from "./db";
@@ -76,9 +77,23 @@ export async function linkContractProject(pageId: string, input: unknown) {
   await insertProjectNumber(pageId, record.id, number);
 }
 
+export async function confirmContractProject(pageId: string, input: unknown, renameAllocations: (from: string, to: string) => Promise<void>) {
+  const { projectId, name } = z.object({ projectId: z.uuid(), name: z.string().trim().min(1).max(200) }).parse(input);
+  const project = (await contractProjects(pageId)).find(({ id }) => id === projectId);
+  if (!project?.tentative) throw new HttpError(409, "Only a tentative project can be confirmed.");
+  if (name !== project.name) {
+    if (await one("SELECT 1 FROM resource_contract_entries WHERE page_id=? AND kind='project' AND entry_key=?", pageId, name))
+      throw new HttpError(409, "This project name is already in use.");
+    await renameAllocations(project.name, name);
+  }
+  await run("UPDATE resource_contract_entries SET entry_key=?,value=? WHERE page_id=? AND kind='project' AND entry_key=?",
+    name, JSON.stringify({ ...project, name, tentative: false }), pageId, project.name);
+}
+
 export async function saveResourceRate(pageId: string, workspaceId: string, input: unknown) {
   const rate = rateSchema.parse(input);
-  if (!(await one("SELECT user_id FROM members WHERE workspace_id=? AND user_id=?", workspaceId, rate.personId)))
+  const extras = (await (await import("./database-settings")).databaseSettings(pageId)).resourcePlan?.extraPeople;
+  if (!Object.hasOwn(extras ?? {}, rate.personId) && !(await one("SELECT user_id FROM members WHERE workspace_id=? AND user_id=?", workspaceId, rate.personId)))
     throw new HttpError(404, "Workspace member not found.");
   await run(
     "INSERT INTO resource_contract_entries(page_id,kind,entry_key,value) VALUES(?,'rate',?,?) ON CONFLICT(page_id,kind,entry_key) DO UPDATE SET value=excluded.value",

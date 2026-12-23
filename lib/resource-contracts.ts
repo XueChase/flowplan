@@ -13,7 +13,7 @@ export const contractSchema = z.object({
   customer: label,
   amountCents: cents.min(1),
 });
-export const projectSchema = z.object({ contractNumber: label, name: label });
+export const projectSchema = z.object({ contractNumber: label, name: label, tentative: z.boolean().optional() });
 export const projectNumberPrefix = "ABP-";
 export const projectNumberSchema = z.string().trim().min(1).max(64)
   .transform((value) => value.toUpperCase())

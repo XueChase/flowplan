@@ -586,7 +586,7 @@ function DatabaseViewBody({
   page,
   userId,
   onRefresh,
-  members,
+  members: accountMembers,
   pages,
   editable,
   viewEditable = editable,
@@ -663,6 +663,9 @@ function DatabaseViewBody({
   const locale = useLocale();
   const chinese = locale === "zh" || locale === "zh-Hant";
   const showResourcePlan = !compact && routeNavigation && isResourcePlan(inputData.database);
+  const extraPeople = inputData.database.settings?.resourcePlan?.extraPeople;
+  const members = useMemo(() => extraPeople ? [...accountMembers, ...Object.entries(extraPeople).map(([id, { name }]) =>
+    ({ id, name, email: "", disabled: 0, created_at: "" }))] : accountMembers, [accountMembers, extraPeople]);
   const initialOverview = inputData.resourceOverview;
   const resourceRevision = inputData.resourceRevision;
   const [resourceRows, setResourceRows] = useState<{ key: string; rows: Row[] } | null>(null);
@@ -2407,7 +2410,7 @@ function DatabaseViewBody({
     return mutate(key ? keyed(body, key) : body);
   };
   const manageContracts = useCallback(async (command: Record<string, unknown>) =>
-    await mutate({ pageId: page.id, ...command }, { refresh: command.action === "admin.resourceContracts.project" }) as import("@/lib/resource-contracts").ContractManagement,
+    await mutate({ pageId: page.id, ...command }, { refresh: command.action === "admin.resourceContracts.project" || command.action === "admin.resourceContracts.confirmProject" }) as import("@/lib/resource-contracts").ContractManagement,
     [mutate, page.id]);
   const act = async (b: Record<string, unknown>) => {
     try {

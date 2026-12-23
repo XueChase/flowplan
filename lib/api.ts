@@ -246,10 +246,10 @@ import {
 import { NOTIFICATION_FIELDS, NOTIFICATION_FIELD_VALUES, notificationFields } from "./notification-fields";
 import { inboxNotifications, notificationBulk, unreadNotifications } from "./notification-inbox";
 import { appRows, presentRows, rowsCursor, slimRow } from "./row-delta";
-import { annualResourcePlan, initialResourcePlanYear, isResourcePlan, packAnnualResourcePlan, resourcePlanRowsForYear, type ResourcePlanOverview } from "./resource-plan";
+import { annualResourcePlan, initialResourcePlanYear, isResourcePlan, packAnnualResourcePlan, planPersonId, resourcePlanRowsForYear, type ResourcePlanOverview } from "./resource-plan";
 import { estimateProjectCosts } from "./resource-contracts";
 import { queryRows } from "./database";
-import { assignProjectNumber, contractFinance, contractProjects, linkContractProject, numberedContractProjects, saveResourceContract, saveResourceRate } from "./resource-contract-store";
+import { assignProjectNumber, confirmContractProject, contractFinance, contractProjects, linkContractProject, numberedContractProjects, saveResourceContract, saveResourceRate } from "./resource-contract-store";
 import {
   moveRow,
   maintainRowOrders,
@@ -812,10 +812,11 @@ async function summarizeResourcePlan(
   const view = data.views.find((item) => item.id === viewId) ?? data.views.find((item) => item.default) ?? data.views[0];
   const candidates = resourcePlanRowsForYear(visible, year);
   const guest = !!(await one("SELECT 1 FROM workspace_guests WHERE workspace_id=? AND user_id=?", page.workspace_id, user.id));
-  const members = (await workspaceMembers(user, page.workspace_id, guest)).members;
+  const { members } = await workspaceMembers(user, page.workspace_id, guest);
+  const planMembers = [...members, ...Object.entries(data.settings?.resourcePlan?.extraPeople ?? {}).map(([id, { name }]) => ({ id, name }))];
   const subset = queryRows(candidates, fields, view,
     query, { ...relations.related, [page.id]: visible }, relations.relatedSchemas, new Date(filterClock ?? Date.now()),
-    { members, sprints: data.settings?.sprints, me: user.id });
+    { members: planMembers, sprints: data.settings?.sprints, me: user.id });
   return {
     year, viewId: view.id, query, count: subset.length,
     names: [...new Set(visible.flatMap(({ cells }) => typeof cells.title === "string" && cells.title.trim() ? [cells.title.trim()] : []))],
@@ -3780,8 +3781,14 @@ async function runCommand(
         const cells = await contactCellsFor(pid(), (await database(pid())).fields, {}, withDefault, Object.keys(given));
         // People in their property's shape (#535): a list with "Mehrere
         // Personen", else one id – whatever the template or caller gave.
-        for (const f of (await database(pid())).fields)
-          if (f.type === "person" && cells[f.id] !== undefined && cells[f.id] !== null) cells[f.id] = personCell(f, personIds(cells[f.id]));
+        const rowFields = (await database(pid())).fields;
+        for (const f of rowFields) {
+          if (f.type !== "person" || cells[f.id] == null) continue;
+          const ids = personIds(cells[f.id]);
+          cells[f.id] = personCell(f, ids);
+          if (ids.some((uid) => planPersonId.test(uid)))
+            Object.assign(cells, await validateCellPatch(user, await write(), rowFields, { [f.id]: cells[f.id] }));
+        }
         // Aliases follow their limits (lib/aliases.ts).
         const aliasProperty = aliasField((await database(pid())).fields);
         if (aliasProperty && cells[aliasProperty.id] !== undefined)
@@ -4099,6 +4106,7 @@ async function runCommand(
       case "admin.resourceContracts.create":
       case "admin.resourceContracts.update":
       case "admin.resourceContracts.project":
+      case "admin.resourceContracts.confirmProject":
       case "admin.resourceContracts.projectNumber":
       case "admin.resourceContracts.rate": {
         requireAdmin(user);
@@ -4107,6 +4115,20 @@ async function runCommand(
         if (action === "admin.resourceContracts.create" || action === "admin.resourceContracts.update")
           await saveResourceContract(p.id, b.contract, action.endsWith(".update"));
         if (action === "admin.resourceContracts.project") await linkContractProject(p.id, b.project);
+        if (action === "admin.resourceContracts.confirmProject") await confirmContractProject(p.id, b.project, async (from, to) => {
+          const existing = await rows(p.id);
+          const settings = (await database(p.id)).settings?.resourcePlan;
+          if (settings?.projects?.includes(to) || existing.some(({ cells }) => typeof cells.title === "string" && cells.title.trim() === to))
+            throw new HttpError(409, "This project name already has allocations.");
+          for (const row of existing) {
+            if (typeof row.cells.title !== "string" || row.cells.title.trim() !== from) continue;
+            await command(user, { action: "row.update", pageId: p.id, rowId: row.id, version: row.version, cells: { title: to } },
+              true, undefined, afterCommit);
+          }
+          if (settings?.projects?.includes(from)) await updateDatabaseSettings(user, p, (await database(p.id)).fields, {
+            resourcePlan: { ...settings, projects: settings.projects.map((name) => name === from ? to : name) },
+          });
+        });
         if (action === "admin.resourceContracts.projectNumber") await assignProjectNumber(p.id, b.project);
         if (action === "admin.resourceContracts.rate") await saveResourceRate(p.id, p.workspace_id, b.rate);
         const finance = await contractFinance(p.id);

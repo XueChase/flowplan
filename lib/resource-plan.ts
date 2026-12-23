@@ -13,7 +13,12 @@ const percent = z.number().int().min(0).max(100);
 const mixSchema = z.object({
   pm: percent, ba: percent, architecture: percent, ui: percent, development: percent, qa: percent,
 }).refine((mix) => Object.values(mix).reduce((sum, value) => sum + value, 0) <= 100);
+export const planPersonId = /^plan-person:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 export const resourcePlanSchema = z.object({
+  extraPeople: z.record(z.string().regex(planPersonId), z.object({
+    name: z.string().trim().min(1).max(80),
+    kind: z.enum(["manual", "vacancy"]),
+  })).refine((people) => Object.keys(people).length <= 500).optional(),
   mix: mixSchema.optional(),
   roles: z.record(z.string().min(1).max(500), z.enum(resourceRoles)).optional(),
   projects: z.array(z.string().trim().min(1).max(200)).max(500).optional(),

@@ -102,6 +102,30 @@ test("resource contracts are private and projects appear in the shared resource 
     const page = await pageData(member, pageId);
     assert.match(JSON.stringify(page), /"contractProjectNames":\["Delivery","Legacy"\]/);
     assert.doesNotMatch(JSON.stringify(page), /12345|PRJ-001|PRJ-002|"amountCents"|"contractNumber"/);
+    const outsider = `plan-person:${id()}`;
+    const vacant = `plan-person:${id()}`;
+    await post({ action: "database.settings", settings: { resourcePlan: {
+      extraPeople: { [outsider]: { name: "External QA", kind: "manual" }, [vacant]: { name: "Open designer", kind: "vacancy" } },
+      roles: { [outsider]: "qa", [vacant]: "ui" },
+    } } });
+    const tentative = await post({ action: "admin.resourceContracts.project",
+      project: { contractNumber: "C1", name: "Tentative implementation", number: "PRJ-004", tentative: true },
+    }) as import("../lib/resource-contracts").ContractManagement;
+    const project = tentative.projects.find(({ number }) => number === "PRJ-004")!;
+    const planCells = { title: project.name, start: "2027-02-01", end: "2027-02-28", hours: 24 };
+    for (const person of [outsider, vacant]) {
+      await post({ action: "row.create", cells: { ...planCells, person } });
+      await post({ action: "admin.resourceContracts.rate", rate: { personId: person, effectiveOn: "2027-01-01", centsPerDay: 10_000 } });
+    }
+    await assert.rejects(post({ action: "row.create", cells: { ...planCells, person: `plan-person:${id()}` } }), { status: 400 });
+    const confirmed = await post({ action: "admin.resourceContracts.confirmProject",
+      project: { projectId: project.id, name: "Implementation" },
+    }) as import("../lib/resource-contracts").ContractManagement;
+    assert.deepEqual(confirmed.projects.find(({ id }) => id === project.id), { ...project, name: "Implementation", tentative: false });
+    assert.deepEqual(confirmed.costs?.find(([name]) => name === "Implementation")?.[1].people.map(([, cost]) => cost.cents), [30_000, 30_000]);
+    const searched = await resourcePlanData(admin, pageId, new URLSearchParams({ year: "2027", query: "Open designer" }));
+    assert.ok("plan" in searched);
+    assert.equal(searched.count, 1);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
