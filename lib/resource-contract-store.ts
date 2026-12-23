@@ -2,7 +2,7 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { HttpError } from "./auth";
 import { all, one, run } from "./db";
-import { assignProjectNumberSchema, contractSchema, newContractProjectSchema, projectNumberPrefix, rateSchema, type ContractFinance, type ContractProject, type NumberedContractProject } from "./resource-contracts";
+import { assignProjectNumberSchema, contractSchema, newContractProjectSchema, projectNumberPrefix, projectNumberSchema, rateSchema, type ContractFinance, type ContractProject, type NumberedContractProject } from "./resource-contracts";
 
 async function list<T>(pageId: string, kind: string): Promise<T[]> {
   const found = await all<{ value: string }>(
@@ -42,19 +42,29 @@ export async function contractFinance(pageId: string): Promise<ContractFinance> 
   return { contracts: await list(pageId, "contract"), rates: await list(pageId, "rate") };
 }
 
-export async function saveResourceContract(pageId: string, input: unknown, edit: boolean) {
+export async function saveResourceContract(pageId: string, input: unknown, edit: boolean, previousNumber?: unknown) {
   const contract = contractSchema.parse(input);
   if (edit) {
+    const current = previousNumber === undefined ? contract.number : contractSchema.shape.number.parse(previousNumber);
+    if (current !== contract.number && await one("SELECT 1 FROM resource_contract_entries WHERE page_id=? AND kind='contract' AND entry_key=?", pageId, contract.number))
+      throw new HttpError(409, "This contract number is already in use.");
     const existing = await one<{ value: string }>(
       "SELECT value FROM resource_contract_entries WHERE page_id=? AND kind='contract' AND entry_key=?",
-      pageId, contract.number,
+      pageId, current,
     );
     if (!existing) throw new HttpError(404, "Contract not found.");
     const updated = await run(
-      "UPDATE resource_contract_entries SET value=? WHERE page_id=? AND kind='contract' AND entry_key=?",
-      JSON.stringify({ ...JSON.parse(existing.value), ...contract }), pageId, contract.number,
+      "UPDATE resource_contract_entries SET entry_key=?,value=? WHERE page_id=? AND kind='contract' AND entry_key=?",
+      contract.number, JSON.stringify({ ...JSON.parse(existing.value), ...contract }), pageId, current,
     );
     if (!updated.changes) throw new HttpError(404, "Contract not found.");
+    if (current !== contract.number) {
+      for (const project of await contractProjects(pageId)) {
+        if (project.contractNumber !== current) continue;
+        await run("UPDATE resource_contract_entries SET value=? WHERE page_id=? AND kind='project' AND entry_key=?",
+          JSON.stringify({ ...project, contractNumber: contract.number }), pageId, project.name);
+      }
+    }
   } else {
     const inserted = await run(
       "INSERT INTO resource_contract_entries(page_id,kind,entry_key,value) VALUES(?,'contract',?,?) ON CONFLICT DO NOTHING",
@@ -77,17 +87,41 @@ export async function linkContractProject(pageId: string, input: unknown) {
   await insertProjectNumber(pageId, record.id, number);
 }
 
-export async function confirmContractProject(pageId: string, input: unknown, renameAllocations: (from: string, to: string) => Promise<void>) {
-  const { projectId, name } = z.object({ projectId: z.uuid(), name: z.string().trim().min(1).max(200) }).parse(input);
+export async function updateContractProject(pageId: string, input: unknown, renameAllocations: (from: string, to: string) => Promise<void>, confirm: boolean) {
+  const { projectId, name, number } = z.object({ projectId: z.uuid(), name: z.string().trim().min(1).max(200), number: projectNumberSchema.optional() }).parse(input);
   const project = (await contractProjects(pageId)).find(({ id }) => id === projectId);
-  if (!project?.tentative) throw new HttpError(409, "Only a tentative project can be confirmed.");
+  if (!project) throw new HttpError(404, "Project not found.");
+  if (confirm && !project.tentative) throw new HttpError(409, "Only a tentative project can be confirmed.");
   if (name !== project.name) {
     if (await one("SELECT 1 FROM resource_contract_entries WHERE page_id=? AND kind='project' AND entry_key=?", pageId, name))
       throw new HttpError(409, "This project name is already in use.");
     await renameAllocations(project.name, name);
   }
+  if (number) {
+    const existing = await one<{ project_id: string }>("SELECT project_id FROM resource_contract_project_numbers WHERE page_id=? AND number=?", pageId, number);
+    if (existing && existing.project_id !== projectId) throw new HttpError(409, "This project number is already in use.");
+    await run("INSERT INTO resource_contract_project_numbers(page_id,project_id,number) VALUES(?,?,?) ON CONFLICT(page_id,project_id) DO UPDATE SET number=excluded.number",
+      pageId, projectId, number);
+  }
   await run("UPDATE resource_contract_entries SET entry_key=?,value=? WHERE page_id=? AND kind='project' AND entry_key=?",
-    name, JSON.stringify({ ...project, name, tentative: false }), pageId, project.name);
+    name, JSON.stringify({ ...project, name, ...(confirm ? { tentative: false } : {}) }), pageId, project.name);
+}
+
+export async function removeResourceContract(pageId: string, input: unknown) {
+  const { number } = z.object({ number: z.string().trim().min(1).max(200) }).parse(input);
+  if ((await contractProjects(pageId)).some((project) => project.contractNumber === number))
+    throw new HttpError(409, "Remove the contract's projects before deleting it.");
+  const removed = await run("DELETE FROM resource_contract_entries WHERE page_id=? AND kind='contract' AND entry_key=?", pageId, number);
+  if (!removed.changes) throw new HttpError(404, "Contract not found.");
+}
+
+export async function removeContractProject(pageId: string, input: unknown, checkUnused: (name: string) => Promise<void>) {
+  const { projectId } = z.object({ projectId: z.uuid() }).parse(input);
+  const project = (await contractProjects(pageId)).find(({ id }) => id === projectId);
+  if (!project) throw new HttpError(404, "Project not found.");
+  await checkUnused(project.name);
+  await run("DELETE FROM resource_contract_project_numbers WHERE page_id=? AND project_id=?", pageId, projectId);
+  await run("DELETE FROM resource_contract_entries WHERE page_id=? AND kind='project' AND entry_key=?", pageId, project.name);
 }
 
 export async function saveResourceRate(pageId: string, workspaceId: string, input: unknown) {

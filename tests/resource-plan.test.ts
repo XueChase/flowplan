@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { annualResourcePlan, defaultResourceMix, findMonthlyAllocation, initialResourcePlanYear, resourcePlanMonth, resourcePlanRowsForYear, resourcePlanSchema } from "../lib/resource-plan";
+import { allocationUnitHours, standardMonthHours, annualResourcePlan, defaultResourceMix, findMonthlyAllocation, initialResourcePlanYear, resourcePlanMonth, resourcePlanRowsForYear, resourcePlanSchema } from "../lib/resource-plan";
 
 const row = (title: string, start: string, end: string, hours: number) =>
   ({ cells: { title, person: "ana", start, end, hours } });
@@ -50,4 +50,21 @@ test("dropping on a month uses its full range and edits only the matching alloca
   const monthly = row("Launch", "2028-02-01", "2028-02-29", 32);
   assert.equal(findMonthlyAllocation([short, monthly], { project: "Launch", person: "ana", year: 2028, month: 1 }), monthly);
   assert.equal(findMonthlyAllocation([short], { project: "Launch", person: "ana", year: 2028, month: 1 }), undefined);
+});
+
+
+test("month, day and hour entries share the actual calendar while standard person-months stay comparable", () => {
+  const month = resourcePlanMonth(2027, 1);
+  const calendar = annualResourcePlan([], 2027);
+  const capacity = calendar.capacity[1];
+  assert.equal(allocationUnitHours("month", capacity), capacity);
+  assert.equal(allocationUnitHours("day", capacity), 8);
+  assert.equal(allocationUnitHours("hour", capacity), 1);
+  const fullMonth = annualResourcePlan([row("P", month.start, month.end, capacity)], 2027);
+  assert.ok(fullMonth.people.get("ana")![1].overtime < 0.001);
+  const fixedHours = annualResourcePlan([row("P", month.start, month.end, 175)], 2027);
+  assert.ok(Math.abs(fixedHours.people.get("ana")![1].overtime - (175 - capacity)) < 0.001);
+  assert.equal((175 / standardMonthHours).toFixed(1), "1.0");
+  assert.ok(resourcePlanSchema.safeParse({ projectMixes: { P: defaultResourceMix } }).success);
+  assert.ok(!resourcePlanSchema.safeParse({ projectMixes: { P: { ...defaultResourceMix, pm: 25 } } }).success);
 });

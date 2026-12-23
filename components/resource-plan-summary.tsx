@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CaretLeft, CaretRight, CheckCircle, Plus, Warning, WarningCircle } from "@phosphor-icons/react";
-import { annualResourcePlan, defaultResourceMix, monthlyAllocationKey, monthlyAllocations, resourcePlanMonth, resourceRoles, unpackAnnualResourcePlan, type ResourcePlanOverview, type ProjectMonth, type ResourceMonthAllocation, type ResourcePlanSettings, type ResourceRole } from "@/lib/resource-plan";
+import { ArrowCounterClockwise, CaretLeft, CaretRight, CheckCircle, PencilSimple, Plus, UserMinus, Warning, WarningCircle } from "@phosphor-icons/react";
+import { allocationUnitHours, annualResourcePlan, defaultResourceMix, standardMonthHours, hoursPerWorkday, type ResourceAllocationUnit, monthlyAllocationKey, monthlyAllocations, resourcePlanMonth, resourceRoles, unpackAnnualResourcePlan, type ResourcePlanOverview, type ProjectMonth, type ResourceMonthAllocation, type ResourcePlanSettings, type ResourceRole } from "@/lib/resource-plan";
 import type { HolidayCalendarYear } from "@/lib/holiday-calendar-schema";
 import type { Row, User } from "@/lib/types";
 import { Modal } from "./ui";
+import { confirmDanger } from "./confirm-dialog";
 import { ResourceContracts, type ContractCommand } from "./resource-contracts";
 import { PeoplePicker } from "./people-picker";
 import { Select } from "./select";
@@ -40,7 +41,7 @@ function inspectProjectMix(point: ProjectMonth | undefined, targets: NonNullable
   return { roles, status, unassigned };
 }
 
-export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractProjectNames, onContractCommand, overview, revision, loadMonth, onError, loading, year, onYear, members, settings, paged, onSave, onAddPerson, onAllocate, onTimeline }: {
+export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractProjectNames, onContractCommand, overview, revision, loadMonth, onError, loading, year, onYear, members, settings, paged, onSave, onManagePerson, onManageProject, onAllocate, onTimeline }: {
   rows: Row[];
   allRows: Row[];
   holidayCalendars?: HolidayCalendarYear[];
@@ -57,8 +58,10 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
   members: Pick<User, "id" | "name">[];
   settings: ResourcePlanSettings;
   paged: boolean;
-  onAddPerson?: (person: { name: string; kind: "manual" | "vacancy"; role: ResourceRole }) =>
-    Promise<{ personId: string; resourcePlan: ResourcePlanSettings } | null>;
+  onManagePerson?: (operation: "add" | "update" | "remove" | "restore", input: {
+    personId?: string; person?: { name: string; kind: "manual" | "vacancy"; role: ResourceRole };
+  }) => Promise<{ personId: string; resourcePlan: ResourcePlanSettings } | null>;
+  onManageProject?: (operation: "update" | "delete", project: { current: string; name?: string }) => Promise<boolean>;
   onSave?: (settings: ResourcePlanSettings) => Promise<boolean>;
   onAllocate?: (allocation: ResourceMonthAllocation) => Promise<boolean>;
   onTimeline?: () => Promise<unknown> | void;
@@ -72,14 +75,19 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
   const [recentPeople, setRecentPeople] = useState<string[]>([]);
   const [avatarStrip, setAvatarStrip] = useState<HTMLDivElement | null>(null);
   const [avatarLimit, setAvatarLimit] = useState(4);
+  const [poolQuery, setPoolQuery] = useState("");
   const [poolMessage, setPoolMessage] = useState("");
+  const [editingPerson, setEditingPerson] = useState<string | null>(null);
   const [extraKind, setExtraKind] = useState<"manual" | "vacancy" | null>(null);
   const [poolOpen, setPoolOpen] = useState(false);
   const [dragPerson, setDragPerson] = useState<string | null>(null);
   const [detail, setDetail] = useState<{ project: string; month: number; year: number } | null>(null);
+  const [personDetail, setPersonDetail] = useState<{ id: string; year: number; month: number | null } | null>(null);
   const [monthRows, setMonthRows] = useState<Row[]>([]);
   const [openingMonth, setOpeningMonth] = useState(false);
-  const [entry, setEntry] = useState<(Omit<ResourceMonthAllocation, "hours"> & { hours: string }) | null>(null);
+  const [unit, setUnit] = useState<ResourceAllocationUnit>("hour");
+  const [mixDraft, setMixDraft] = useState<{ project: string; values: typeof defaultResourceMix } | null>(null);
+  const [entry, setEntry] = useState<(Omit<ResourceMonthAllocation, "hours"> & { quantity: string }) | null>(null);
   const [allocationSaving, setAllocationSaving] = useState(false);
   const [projectDraft, setProjectDraft] = useState<string | null>(null);
   const [projectSaving, setProjectSaving] = useState(false);
@@ -95,8 +103,8 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
   const hasHolidayCalendar = holidayCalendars?.some((calendar) => calendar.year === year);
   const savedMix = settings.mix ?? defaultResourceMix;
   const byName = useMemo(() => new Map(members.map((member) => [member.id, member.name])), [members]);
-  const resourceMembers = useMemo(() => members.filter(({ id }) => settings.extraPeople?.[id] || settings.roles?.[id] || settings.availability?.[id] !== undefined)
-    .sort((a, b) => a.name.localeCompare(b.name, locale)), [members, settings.extraPeople, settings.roles, settings.availability, locale]);
+  const resourceMembers = useMemo(() => members.filter(({ id }) => !settings.extraPeople?.[id]?.archived && !settings.excludedMembers?.includes(id) && (settings.extraPeople?.[id] || settings.roles?.[id] || settings.availability?.[id] !== undefined))
+    .sort((a, b) => a.name.localeCompare(b.name, locale)), [members, settings.extraPeople, settings.excludedMembers, settings.roles, settings.availability, locale]);
   useEffect(() => {
     if (!avatarStrip) return;
     const observer = new ResizeObserver(([entry]) => {
@@ -125,6 +133,36 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
   };
   const poolMembers = [...members, ...Object.entries(active.extraPeople ?? {}).filter(([id]) => !byName.has(id))
     .map(([id, { name }]) => ({ id, name }))];
+  const syncPoolDraft = (personId: string, saved: ResourcePlanSettings) => setDraft((previous) => {
+    if (!previous) return null;
+    const extraPeople = { ...previous.extraPeople };
+    const roles = { ...previous.roles };
+    const availability = { ...previous.availability };
+    if (saved.extraPeople?.[personId]) {
+      extraPeople[personId] = saved.extraPeople[personId];
+      if (saved.roles?.[personId]) roles[personId] = saved.roles[personId];
+    } else if (Object.hasOwn(extraPeople, personId)) {
+      delete extraPeople[personId];
+      delete roles[personId];
+      delete availability[personId];
+    }
+    return { ...previous, extraPeople, roles, availability, excludedMembers: saved.excludedMembers };
+  });
+  const changePoolPerson = async (personId: string, archived: boolean) => {
+    if (!onManagePerson || saving) return;
+    if (!archived && !(await confirmDanger(t("移除这名资源？已有排期和单价会保留。", "Remove this resource? Existing allocations and rates will be kept."), t("移除资源", "Remove resource"), { dismiss: t("取消", "Cancel") }))) return;
+    setSaving(true);
+    try {
+      const result = await onManagePerson(archived ? "restore" : "remove", { personId });
+      if (!result) return;
+      syncPoolDraft(personId, result.resourcePlan);
+      if (!archived) {
+        setSelectedPerson((selected) => selected === personId ? null : selected);
+        setPoolMessage(result.resourcePlan.excludedMembers?.includes(personId) ? t("已移出资源池。", "Removed from the resource pool.")
+          : result.resourcePlan.extraPeople?.[personId]?.archived ? t("资源已归档。", "Resource archived.") : t("资源已删除。", "Resource deleted."));
+      } else setPoolMessage(t("资源已恢复。", "Resource restored."));
+    } finally { setSaving(false); }
+  };
   const kindLabel = (kind: "manual" | "vacancy") => kind === "manual" ? t("无账号", "No account") : t("待招聘", "Open position");
   const badge = (id: string, name: string, role = settings.roles?.[id]) => <span className="resource-role-avatar"
     data-role={role} data-vacancy={settings.extraPeople?.[id]?.kind === "vacancy" || undefined} aria-hidden="true">
@@ -140,8 +178,8 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
   ])].sort((a, b) => a.localeCompare(b, locale)), [settings.projects, contractProjectNames, overview?.names, allRows, locale]);
   const projects = useMemo(() => projectNames.map((name) => [name, result.projects.get(name)] as const), [projectNames, result.projects]);
   const projectMix = useMemo(() => new Map(projects.map(([project, months]) =>
-    [project, result.capacity.map((_, month) => inspectProjectMix(months?.[month], savedMix))] as const)),
-    [projects, result.capacity, savedMix]);
+    [project, result.capacity.map((_, month) => inspectProjectMix(months?.[month], Object.hasOwn(settings.projectMixes ?? {}, project) ? settings.projectMixes![project] : savedMix))] as const)),
+    [projects, result.capacity, savedMix, settings.projectMixes]);
   const directAllocations = useMemo(() => monthlyAllocations(loadMonth ? monthRows : allRows, year), [loadMonth, monthRows, allRows, year]);
   const monthlyStarts = Array.from({ length: 12 }, (_, month) => resourcePlanMonth(year, month).start);
   const openMonth = async (project: string, month: number, person?: string) => {
@@ -154,7 +192,8 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
       setDetail(target);
       if (person) {
         const stored = monthlyAllocations(loaded, year).get(monthlyAllocationKey(project, person, monthlyStarts[month]));
-        setEntry({ ...target, person, hours: typeof stored?.cells.hours === "number" ? String(stored.cells.hours) : "" });
+        setUnit("hour");
+        setEntry({ ...target, person, quantity: typeof stored?.cells.hours === "number" ? String(stored.cells.hours) : "" });
       } else setEntry(null);
       setSelectedPerson(null);
       setDragPerson(null);
@@ -166,8 +205,9 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
   };
   const projectTotals = result.capacity.map((capacity, month) => {
     const hours = projects.reduce((sum, [, months]) => sum + (months?.[month].hours ?? 0), 0);
-    return { hours, fte: capacity ? hours / capacity : 0 };
+    return { hours, monthlyFte: capacity > 0 ? hours / capacity : null };
   });
+  const projectYearHours = projectTotals.reduce((sum, month) => sum + month.hours, 0);
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   const fmt = (value: number) => number.format(value);
   const firstYear = Math.min(year, Math.max(year - 2, yearWindow));
@@ -185,7 +225,28 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
 
   const openDetail = detail?.year === year ? detail : null;
   const detailPoint = openDetail && result.projects.get(openDetail.project)?.[openDetail.month];
-  const detailMix = inspectProjectMix(detailPoint || undefined, savedMix);
+  const hasCustomMix = !!openDetail && Object.hasOwn(settings.projectMixes ?? {}, openDetail.project);
+  const detailTargets = hasCustomMix ? settings.projectMixes![openDetail.project] : savedMix;
+  const detailMix = inspectProjectMix(detailPoint || undefined, detailTargets);
+  const entryCapacity = entry ? result.capacity[entry.month] : 0;
+  const entryHours = entry ? Number(entry.quantity) * allocationUnitHours(unit, entryCapacity) : 0;
+  const editedMix = openDetail && mixDraft?.project === openDetail.project ? mixDraft.values : null;
+  const editedMixTotal = Object.values(editedMix ?? detailTargets).reduce((sum, value) => sum + value, 0);
+  const activePerson = personDetail?.year === year ? personDetail : null;
+  const personProjects = useMemo(() => {
+    if (!activePerson) return [];
+    const { id, month } = activePerson;
+    return [...result.projects].map(([project, months]) => ({
+      project,
+      hours: month === null
+        ? months.reduce((sum, point) => sum + (point.personHours.get(id) ?? 0), 0)
+        : months[month]?.personHours.get(id) ?? 0,
+    })).filter(({ hours }) => hours > 0)
+      .sort((a, b) => b.hours - a.hours || a.project.localeCompare(b.project, locale));
+  }, [activePerson, result.projects, locale]);
+  const filteredPoolMembers = settingsOpen ? poolMembers
+    .filter(({ name }) => name.toLocaleLowerCase(locale).includes(poolQuery.trim().toLocaleLowerCase(locale)))
+    .sort((a, b) => a.name.localeCompare(b.name, locale)) : [];
   const statusLabel = {
     empty: t("未排期", "No allocations"),
     ok: t("配比正常", "Mix on target"),
@@ -242,7 +303,7 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
             <Plus size={15} aria-hidden="true" />{t("新建项目", "New project")}
           </button>}
           {onTimeline && <button className="button" type="button" onClick={() => void onTimeline()}>{t("排期时间轴", "Schedule")}</button>}
-          <button className="button" type="button" onClick={() => { setPoolMessage(""); setSettingsOpen(true); }}>{t("资源池", "Resource pool")}</button>
+          <button className="button" type="button" onClick={() => { setPoolMessage(""); setPoolQuery(""); setSettingsOpen(true); }}>{t("资源池", "Resource pool")}</button>
           <div className="resource-plan-perspectives" role="group" aria-label={t("统计视角", "Summary perspective")}>
             <button className="button" type="button" aria-label={t("人员视角", "People view")} aria-pressed={perspective === "people"} onClick={() => setPerspective("people")}>{t("人员", "People")}</button>
             <button className="button" type="button" aria-label={t("项目视角", "Projects view")} aria-pressed={perspective === "projects"} onClick={() => setPerspective("projects")}>{t("项目", "Projects")}</button>
@@ -293,7 +354,7 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
               <tr>
                 <th scope="col">{perspective === "people" ? t("人员", "Person") : t("项目", "Project")}</th>
                 {result.capacity.map((capacity, month) => <th key={month} scope="col" title={`${fmt(capacity)} h`}>{monthNames[month]}</th>)}
-                <th scope="col">{t("年度合计", "Year total")}</th>
+                <th scope="col">{perspective === "projects" ? t("全年标准人月", "Standard person-months") : t("年度合计", "Year total")}</th>
               </tr>
             </thead>
             <tbody>
@@ -303,16 +364,19 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
                 const hours = months.reduce((sum, month) => sum + month.hours, 0);
                 const overtime = months.reduce((sum, month) => sum + month.overtime, 0);
                 return <tr key={id}>
-                  <th scope="row">{personName(id)}<small>{role ? roleLabel(role) : t("未设置岗位", "No role")}{available !== 100 ? ` · ${available}%` : ""}</small></th>
+                  <th scope="row"><button className="resource-person-detail-link" type="button"
+                    onClick={() => setPersonDetail({ id, year, month: null })}>{personName(id)}</button><small>{role ? roleLabel(role) : t("未设置岗位", "No role")}{available !== 100 ? ` · ${available}%` : ""}</small></th>
                   {months.map(({ hours, overtime }, month) => {
                     const capacity = result.capacity[month] * available / 100;
                     const overbooked = hours > capacity + 0.001;
                     return <td key={month} data-tone={overtime > 0.001 ? "over" : overbooked ? "warn" : hours ? "ok" : undefined}>
-                      {hours ? <>
+                      {hours ? <button type="button" className="resource-person-detail-link"
+                        aria-label={t(`${personName(id)} · ${monthNames[month]} · ${fmt(hours)} 小时`, `${personName(id)} · ${monthNames[month]} · ${fmt(hours)} hours`)}
+                        onClick={() => setPersonDetail({ id, year, month })}>
                         <strong>{capacity ? `${fmt(hours / capacity * 100)}%` : t("无可用容量", "No capacity")}</strong>
                         <small>{fmt(hours)} h{ overtime > 0.001 ? ` · +${fmt(overtime)} h` : ""}</small>
                         {overbooked && <small>{t("超出可投入工时", "Above availability")}</small>}
-                      </> : "—"}
+                      </button> : "—"}
                     </td>;
                   })}
                   <td data-tone={overtime > 0.001 ? "over" : undefined}><strong>{fmt(hours)} h</strong>{overtime > 0.001 && <small>{t("加班", "Overtime")} {fmt(overtime)} h</small>}</td>
@@ -320,7 +384,7 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
               }) : projects.map(([project, months]) => {
                 const allPeople = new Set(months?.flatMap((month) => [...month.people]) ?? []);
                 const hours = months?.reduce((sum, month) => sum + month.hours, 0) ?? 0;
-                const personMonths = months?.reduce((sum, month, i) => sum + (result.capacity[i] ? month.hours / result.capacity[i] : 0), 0) ?? 0;
+                const personMonths = hours / standardMonthHours;
                 return <tr key={project}>
                   <th scope="row">{project}</th>
                   {result.capacity.map((capacity, month) => {
@@ -341,6 +405,8 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
                         void openMonth(project, month, event.dataTransfer.getData(resourcePersonDragType));
                       }}>
                       <button type="button" className="resource-project-month-open" data-status={status}
+                        title={hours ? t(`${fmt(hours)} 小时投入 · 当月满配 ${fmt(capacity)} 小时`,
+                          `${fmt(hours)} planned hours · ${fmt(capacity)} hours per full-time person this month`) : undefined}
                         aria-label={selectedPerson && onAllocate
                           ? t(`安排到 ${project} ${monthName}`, `Allocate to ${project}, ${monthName}`)
                           : `${project} · ${monthName} · ${statusLabel[status]}`}
@@ -348,7 +414,7 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
                           if (selectedPerson && onAllocate) void openMonth(project, month, selectedPerson);
                           else void openMonth(project, month);
                         }}>
-                        {hours ? <><strong>{capacity ? fmt(hours / capacity) : "—"}</strong><StatusIcon size={14} weight="fill" aria-hidden /></>
+                        {hours ? <><strong>{capacity > 0 ? fmt(hours / capacity) : "—"}</strong><StatusIcon size={14} weight="fill" aria-hidden /></>
                           : selectedPerson && onAllocate ? <Plus size={14} aria-hidden /> : <span>—</span>}
                       </button>
                     </td>;
@@ -361,11 +427,11 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
             {perspective === "projects" && projects.length > 0 && <tfoot>
               <tr>
                 <th scope="row">{t("所有项目", "All projects")}</th>
-                {projectTotals.map(({ hours, fte }, month) => <td key={month}>
-                  {hours ? <><strong>{fmt(fte)}</strong></> : "—"}
+                {projectTotals.map(({ hours, monthlyFte }, month) => <td key={month}>
+                  {hours && monthlyFte !== null ? <strong>{fmt(monthlyFte)}</strong> : "—"}
                 </td>)}
-                <td><strong>{fmt(projectTotals.reduce((sum, month) => sum + month.fte, 0))} {t("人月", "FTE-months")}</strong>
-                  <small>{people.length} {t("人", "people")} · {fmt(projectTotals.reduce((sum, month) => sum + month.hours, 0))} h</small>
+                <td><strong>{fmt(projectYearHours / standardMonthHours)} {t("人月", "FTE-months")}</strong>
+                  <small>{people.length} {t("人", "people")} · {fmt(projectYearHours)} h</small>
                 </td>
               </tr>
             </tfoot>}
@@ -374,13 +440,13 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
       )}
       {!paged && result.incomplete > 0 && <p className="resource-plan-alert" role="status">{result.incomplete} {t("条记录信息不完整或日期有误，未计入统计。", "records are incomplete or have invalid dates and are excluded from totals.")}</p>}
       {perspective === "projects" && <div className="resource-project-legend">
-        <span>{t("月格单位 FTE", "Monthly values in FTE")}</span>
+        <span>{t("月格：按当月工作日折算，1 表示 1 人满配；全年：174 小时折合 1 标准人月。", "Monthly cells: 1 means one full-time person for that month. Year totals: 174 hours per standard person-month.")}</span>
         <span data-status="ok"><CheckCircle size={14} weight="fill" aria-hidden />{t("正常", "On target")}</span>
         <span data-status="warn"><Warning size={14} weight="fill" aria-hidden />{t("有偏差", "Variance")}</span>
         <span data-status="over"><WarningCircle size={14} weight="fill" aria-hidden />{t("警告", "Warning")}</span>
       </div>}
       </>}
-      {poolOpen && <Modal open sheet title={t("全部人员", "All staff")} onClose={() => setPoolOpen(false)}>
+      {poolOpen && <Modal open sheet className="resource-plan-dialog" title={t("全部人员", "All staff")} onClose={() => setPoolOpen(false)}>
         <PeoplePicker people={resourceMembers} chosen={[]} max={1} label={t("搜索人员", "Search staff")} full="" autoFocus
           onChange={([id]) => {
             if (!id) return;
@@ -388,15 +454,40 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
             setPoolOpen(false);
           }} />
       </Modal>}
-      {openDetail && <Modal open wide sheet title={`${openDetail.project} · ${year} ${monthNames[openDetail.month]}`}
-        onClose={() => { if (!allocationSaving) { setEntry(null); setDetail(null); } }}>
+      {activePerson && <Modal open sheet className="resource-plan-dialog"
+        title={`${personName(activePerson.id)} · ${t(`${year}年项目分配`, `${year} project allocations`)}`}
+        onClose={() => setPersonDetail(null)}>
+        <div className="resource-person-detail-toolbar">
+          <Select aria-label={t("查看月份", "View month")} value={activePerson.month ?? ""}
+            onChange={(event) => setPersonDetail({ ...activePerson, month: event.target.value === "" ? null : Number(event.target.value) })}>
+            <option value="">{t("全年", "Full year")}</option>
+            {monthNames.map((name, month) => <option key={month} value={month}>{name}</option>)}
+          </Select>
+          <strong>{t("合计", "Total")} {fmt(personProjects.reduce((sum, item) => sum + item.hours, 0))} h</strong>
+        </div>
+        {personProjects.length ? <div className="resource-project-detail resource-person-projects">
+          <table>
+            <thead><tr><th scope="col">{t("项目", "Project")}</th><th scope="col">{t("计划工时", "Planned hours")}</th></tr></thead>
+            <tbody>{personProjects.map(({ project, hours }) => <tr key={project}>
+              <th scope="row">{project}</th><td>{fmt(hours)} h</td>
+            </tr>)}</tbody>
+          </table>
+        </div> : <p>{t("该时段未安排项目", "No projects scheduled for this period")}</p>}
+      </Modal>}
+      {openDetail && <Modal open wide sheet className="resource-plan-dialog" title={`${openDetail.project} · ${new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", timeZone: "UTC" }).format(Date.UTC(year, openDetail.month, 1))}`}
+        onClose={() => { if (!allocationSaving && !saving) { setEntry(null); setDetail(null); setMixDraft(null); } }}>
+        {detailPoint?.hours ? <p className="resource-project-detail-summary">
+          <strong>{statusLabel[detailMix.status]}</strong>
+          <span>{detailPoint.people.size} {t("人", "people")} · {fmt(detailPoint.hours)} h</span>
+          {detailMix.unassigned && <span>{t("有人员未设置岗位", "Some people have no role")}</span>}
+        </p> : <p className="resource-project-detail-summary">{statusLabel.empty}</p>}
         {entry && onAllocate && <form className="resource-project-create" onSubmit={async (event) => {
           event.preventDefault();
-          const value = Number(entry.hours);
+          const value = Math.round(entryHours * 100) / 100;
           if (allocationSaving || !Number.isFinite(value) || value <= 0) return;
           setAllocationSaving(true);
           try {
-            if (await onAllocate({ ...entry, hours: value })) {
+            if (await onAllocate({ project: entry.project, person: entry.person, month: entry.month, year: entry.year, hours: value })) {
               if (loadMonth) setMonthRows(await loadMonth(entry.project, entry.month));
               setEntry(null);
             }
@@ -406,27 +497,90 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
             setAllocationSaving(false);
           }
         }}>
+          <label>{t("填写单位", "Allocation unit")}<Select value={unit} disabled={allocationSaving} onChange={(event) => {
+            const next = event.target.value as ResourceAllocationUnit;
+            const scale = allocationUnitHours(next, entryCapacity);
+            setUnit(next);
+            setEntry({ ...entry, quantity: entry.quantity && scale ? String(Number((entryHours / scale).toFixed(6))) : "" });
+          }}>
+            <option value="month" disabled={!entryCapacity}>{t("月", "Month")}</option>
+            <option value="day">{t("工作日", "Workday")}</option>
+            <option value="hour">{t("小时", "Hour")}</option>
+          </Select></label>
           <label>{personName(entry.person)}
-            <input type="number" autoFocus required min="0.01" step="0.01" aria-label={t("本月工时", "Hours this month")}
-              value={entry.hours} disabled={allocationSaving} onChange={(event) => setEntry({ ...entry, hours: event.target.value })} />
+            <input type="number" autoFocus required min="0.000001" step="any" aria-label={t("排期数量", "Allocation quantity")}
+              value={entry.quantity} disabled={allocationSaving} onChange={(event) => setEntry({ ...entry, quantity: event.target.value })} />
           </label>
           <button type="submit" className="button primary" disabled={allocationSaving}>{t("保存工时", "Save hours")}</button>
           <button type="button" className="button" disabled={allocationSaving} onClick={() => setEntry(null)}>{t("取消", "Cancel")}</button>
         </form>}
-        {detailPoint?.hours ? <div className="resource-project-detail">
-          <p>{statusLabel[detailMix.status]} · {detailPoint.people.size} {t("人", "people")} · {fmt(detailPoint.hours)} h
-            {detailMix.unassigned && ` · ${t("有人员未设置岗位", "Some people have no role")}`}</p>
-          <div>
-            <h3>{t("岗位配比", "Role mix")}</h3>
-            <p>{t("偏差超过 1 个百分点标黄。缺少目标岗位、有人未定岗，或偏差达到 15 个百分点标红。",
-              "Yellow marks a variance above 1 percentage point. Red marks a missing role, unassigned staff, or a variance of at least 15 points.")}</p>
-            <table><thead><tr><th scope="col">{t("岗位", "Role")}</th><th scope="col">{t("目标", "Target")}</th><th scope="col">{t("实际", "Actual")}</th></tr></thead>
-              <tbody>{detailMix.roles.map(({ role, target, actual }) => <tr key={role}>
-                <th scope="row">{roleLabel(role)}</th><td>{target}%</td><td>{fmt(actual)}%</td>
-              </tr>)}</tbody>
-            </table>
-          </div>
-          <div>
+        {entry && <p>{t(`本月 ${fmt(entryCapacity / hoursPerWorkday)} 个工作日 · 当前折合 ${fmt(entryHours)} 小时`,
+          `${fmt(entryCapacity / hoursPerWorkday)} working days this month · ${fmt(entryHours)} planned hours`)}</p>}
+        {onManageProject && !contractProjectNames?.includes(openDetail.project) && <details className="resource-pool-defaults">
+          <summary>{t("管理项目", "Manage project")}</summary>
+          <form className="resource-project-create" key={openDetail.project} onSubmit={async (event) => {
+            event.preventDefault();
+            const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
+            if (name && await onManageProject("update", { current: openDetail.project, name })) setDetail(null);
+          }}>
+            <label>{t("项目名称", "Project name")}<input name="name" required maxLength={200} defaultValue={openDetail.project} /></label>
+            <button className="button primary" type="submit">{t("保存项目名称", "Save project name")}</button>
+            <button className="button danger" type="button" onClick={async () => {
+              if (await confirmDanger(t("删除这个项目？", "Delete this project?"), t("删除", "Delete"), { dismiss: t("取消", "Cancel") }) &&
+                await onManageProject("delete", { current: openDetail.project })) setDetail(null);
+            }}>{t("删除项目", "Delete project")}</button>
+          </form>
+        </details>}
+        <div className="resource-project-detail">
+          <section className="resource-project-mix-section">
+            <div className="resource-project-mix-heading">
+              <h3>{t("岗位配比", "Role mix")}</h3>
+              <span>{hasCustomMix ? t("项目独立配比", "Custom project mix") : t("使用默认配比", "Using default mix")}</span>
+            </div>
+            {onSave && <details className="resource-pool-defaults resource-project-mix">
+              <summary>{t("编辑配比", "Edit role mix")}</summary>
+              <div className="resource-project-mix-fields">
+                {resourceRoles.map((role) => <label key={role}>
+                  <span>{roleLabel(role)}</span>
+                  <span className="resource-project-mix-input">
+                    <input type="number" min="0" max="100" step="1" disabled={saving} value={(editedMix ?? detailTargets)[role]} onChange={(event) => {
+                      setMixDraft({ project: openDetail.project, values: { ...(editedMix ?? detailTargets), [role]: event.target.valueAsNumber || 0 } });
+                    }} />
+                    <span aria-hidden="true">%</span>
+                  </span>
+                </label>)}
+              </div>
+              <div className="resource-project-mix-footer">
+                <output data-invalid={editedMixTotal > 100 || undefined}>{t("合计", "Total")} {editedMixTotal}% / 100%</output>
+                <div className="resource-project-mix-actions">
+                  <button className="button primary" type="button" disabled={saving || !editedMix || Object.values(editedMix).some((value) => !Number.isInteger(value) || value < 0 || value > 100)
+                    || editedMixTotal > 100} onClick={async () => {
+                      if (!editedMix) return;
+                      setSaving(true);
+                      try { if (await onSave({ ...settings, projectMixes: { ...settings.projectMixes, [openDetail.project]: editedMix } })) setMixDraft(null); }
+                      finally { setSaving(false); }
+                    }}>{t("保存项目配比", "Save project mix")}</button>
+                  {hasCustomMix && <button className="button" type="button" disabled={saving} onClick={async () => {
+                    const projectMixes = { ...settings.projectMixes };
+                    delete projectMixes[openDetail.project];
+                    setSaving(true);
+                    try { if (await onSave({ ...settings, projectMixes })) setMixDraft(null); }
+                    finally { setSaving(false); }
+                  }}>{t("恢复默认配比", "Restore default mix")}</button>}
+                </div>
+              </div>
+            </details>}
+            {!!detailPoint?.hours && <>
+              <table><thead><tr><th scope="col">{t("岗位", "Role")}</th><th scope="col">{t("目标", "Target")}</th><th scope="col">{t("实际", "Actual")}</th></tr></thead>
+                <tbody>{detailMix.roles.map(({ role, target, actual }) => <tr key={role}>
+                  <th scope="row">{roleLabel(role)}</th><td>{target}%</td><td>{fmt(actual)}%</td>
+                </tr>)}</tbody>
+              </table>
+              <p className="resource-project-mix-help">{t("偏差超过 1 个百分点标黄。缺少目标岗位、有人未定岗，或偏差达到 15 个百分点标红。",
+                "Yellow marks a variance above 1 percentage point. Red marks a missing role, unassigned staff, or a variance of at least 15 points.")}</p>
+            </>}
+          </section>
+          {!!detailPoint?.hours && <div>
             <h3>{t("人员工时", "Planned hours by person")}</h3>
             <ul>{[...detailPoint.personHours].sort(([a], [b]) => personName(a).localeCompare(personName(b), locale)).map(([person, hours]) => {
               const role = settings.roles?.[person];
@@ -444,22 +598,40 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
                   aria-label={t(`调整 ${personName(person)} 的工时`, `Edit hours for ${personName(person)}`)}>{t("调整", "Edit")}</button>}
               </li>;
             })}</ul>
-          </div>
-        </div> : <p>{statusLabel.empty}</p>}
+          </div>}
+        </div>
       </Modal>}
-      <Modal open={settingsOpen} sheet title={t("资源池", "Resource pool")} onClose={() => {
+      <Modal open={settingsOpen} wide sheet className="resource-plan-dialog resource-pool-dialog"
+        title={t("资源池", "Resource pool")} subtitle={String(poolMembers.length)} actions={onSave && <button type="button" className="button primary" disabled={saving || !draft || !!extraKind} onClick={async () => {
+            if (!draft) return;
+            setSaving(true);
+            try {
+              if (await onSave(draft)) {
+                setDraft(null);
+                setSettingsOpen(false);
+              }
+            } finally {
+              setSaving(false);
+            }
+          }}>{saving ? t("保存中", "Saving") : t("保存设置", "Save settings")}</button>}
+        onClose={() => {
         if (!saving) {
           setDraft(null);
           setExtraKind(null);
+          setEditingPerson(null);
           setSettingsOpen(false);
         }
       }}>
-        {onAddPerson && <div className="resource-project-create">
-          <button type="button" className="button" disabled={saving} onClick={() => setExtraKind("manual")}>{t("添加无账号人员", "Add person without an account")}</button>
-          <button type="button" className="button" disabled={saving} onClick={() => setExtraKind("vacancy")}>{t("添加待招聘岗位", "Add open position")}</button>
-        </div>}
+        <div className="resource-pool-toolbar">
+          <input type="search" aria-label={t("搜索资源成员", "Search pool members")}
+            placeholder={t("搜索姓名", "Search names")} value={poolQuery} onChange={(event) => setPoolQuery(event.target.value)} />
+          {onManagePerson && <div className="resource-pool-add">
+            <button type="button" className="button" disabled={saving} onClick={() => { setEditingPerson(null); setExtraKind("manual"); }}>{t("添加无账号人员", "Add person without an account")}</button>
+            <button type="button" className="button" disabled={saving} onClick={() => { setEditingPerson(null); setExtraKind("vacancy"); }}>{t("添加待招聘岗位", "Add open position")}</button>
+          </div>}
+        </div>
         {poolMessage && <p role="status">{poolMessage}</p>}
-        {extraKind && onAddPerson && <form className="resource-project-create" key={extraKind} onSubmit={async (event) => {
+        {extraKind && onManagePerson && <form className="resource-project-create" key={editingPerson ?? extraKind} onSubmit={async (event) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
           const name = String(form.get("name") ?? "").trim();
@@ -468,43 +640,69 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
           setSaving(true);
           setPoolMessage("");
           try {
-            const result = await onAddPerson({ name, role, kind: extraKind });
+            const kind = form.get("kind") === "manual" || form.get("kind") === "vacancy" ? form.get("kind") as "manual" | "vacancy" : extraKind;
+            const result = await onManagePerson(editingPerson ? "update" : "add", {
+              personId: editingPerson ?? undefined, person: { name, role, kind },
+            });
             if (!result) return;
-            const person = result.resourcePlan.extraPeople?.[result.personId];
-            if (person) setDraft((previous) => previous ? {
-              ...previous,
-              extraPeople: { ...result.resourcePlan.extraPeople, ...previous.extraPeople },
-              roles: { ...previous.roles, [result.personId]: role },
-            } : null);
-            rememberPerson(result.personId);
+            syncPoolDraft(result.personId, result.resourcePlan);
+            if (!result.resourcePlan.extraPeople?.[result.personId]?.archived) rememberPerson(result.personId);
             setExtraKind(null);
-            setPoolMessage(t(`${name} 已保存，可用于项目排期。`, `${name} was saved and can be scheduled.`));
+            setEditingPerson(null);
+            setPoolMessage(result.resourcePlan.extraPeople?.[result.personId]?.archived
+              ? t(`${name} 的资料已保存。`, `${name}'s details were saved.`)
+              : t(`${name} 已保存，可用于项目排期。`, `${name} was saved and can be scheduled.`));
           } finally {
             setSaving(false);
           }
         }}>
           <label>{extraKind === "manual" ? t("人员姓名", "Person name") : t("岗位占位名称", "Position name")}
-            <input name="name" required maxLength={80} />
+            <input name="name" autoFocus required maxLength={80} defaultValue={editingPerson ? active.extraPeople?.[editingPerson]?.name : ""} />
           </label>
-          <label>{t("岗位", "Role")}<Select name="role" required defaultValue="">
+          {editingPerson && <label>{t("资源类型", "Resource type")}<Select name="kind" defaultValue={extraKind}>
+            <option value="manual">{kindLabel("manual")}</option>
+            <option value="vacancy">{kindLabel("vacancy")}</option>
+          </Select></label>}
+          <label>{t("岗位", "Role")}<Select name="role" required defaultValue={editingPerson ? active.roles?.[editingPerson] ?? "" : ""}>
+
             <option value="" disabled>{t("选择岗位", "Choose role")}</option>
             {resourceRoles.map((role) => <option key={role} value={role}>{roleLabel(role)}</option>)}
           </Select></label>
-          <button className="button primary" type="submit" disabled={saving}>{t("保存并加入", "Save and add")}</button>
-          <button className="button" type="button" disabled={saving} onClick={() => setExtraKind(null)}>{t("取消新增", "Cancel add")}</button>
+          <button className="button primary" type="submit" disabled={saving}>{editingPerson ? t("保存修改", "Save changes") : t("保存并加入", "Save and add")}</button>
+          <button className="button" type="button" disabled={saving} onClick={() => { setExtraKind(null); setEditingPerson(null); }}>{t("取消", "Cancel")}</button>
         </form>}
+        <details className="resource-pool-defaults">
+          <summary>{t("默认项目岗位配比", "Default project role mix")} · {total}% / 100%</summary>
+          <fieldset disabled={!onSave || saving}>
+            {resourceRoles.map((role) => <label className="resource-pool-mix-row" key={role}>
+              <span>{roleLabel(role)}</span>
+              <span className="resource-pool-slider">
+                <input type="range" min={0} max={100} value={mix[role]} aria-valuetext={`${mix[role]}%`}
+                  onChange={(event) => setDraft({ ...active, mix: { ...mix, [role]: Math.min(100 - total + mix[role], event.target.valueAsNumber) } })} />
+                <output>{mix[role]}%</output>
+              </span>
+            </label>)}
+          </fieldset>
+        </details>
         <fieldset className="resource-pool" disabled={!onSave || saving}>
-          <legend>{t("资源成员", "Pool members")} · {poolMembers.length}</legend>
+          <legend className="sr-only">{t("资源成员", "Pool members")}</legend>
           <div className="resource-pool-row resource-pool-head" aria-hidden="true">
             <span>{t("人员", "Person")}</span>
             <span>{t("岗位", "Role")}</span>
             <span>{t("可投入比例", "Availability")}</span>
           </div>
-          {[...poolMembers].sort((a, b) => a.name.localeCompare(b.name)).map(({ id, name }) => {
+          {filteredPoolMembers.length === 0 && <p role="status">{t("没有匹配的资源成员", "No matching pool members")}</p>}
+          {filteredPoolMembers.map(({ id, name }) => {
             const availability = active.availability?.[id] ?? 100;
+            const excluded = !!active.excludedMembers?.includes(id);
+            const archived = excluded || !!active.extraPeople?.[id]?.archived;
+            const canRemove = !!active.extraPeople?.[id] || excluded || !!active.roles?.[id] || active.availability?.[id] !== undefined;
             return <div className="resource-pool-row" key={id}>
               <span className="resource-pool-name" title={name}>{name}
-                {active.extraPeople?.[id] && <small> · {kindLabel(active.extraPeople[id].kind)}</small>}
+                {active.extraPeople?.[id] && <small> · {kindLabel(active.extraPeople[id].kind)}
+                  {active.extraPeople[id].archived && ` · ${t("已归档", "Archived")}`}
+                </small>}
+                {excluded && <small> · {t("已移出资源池", "Outside the pool")}</small>}
               </span>
               <Select disabled={!onSave || saving} aria-label={t(`${name} 的岗位`, `Role for ${name}`)} value={active.roles?.[id] ?? ""} onChange={(event) => {
                 const roles = { ...active.roles };
@@ -526,37 +724,17 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
                   }} />
                 <output>{availability}%</output>
               </div>
+              {onManagePerson && canRemove && <span className="resource-pool-actions">
+                {active.extraPeople?.[id] && <button type="button" className="icon-button" aria-label={t(`编辑 ${name}`, `Edit ${name}`)}
+                  onClick={() => { setEditingPerson(id); setExtraKind(active.extraPeople![id].kind); }} title={t("编辑", "Edit")}><PencilSimple size={16} aria-hidden /></button>}
+                <button type="button" className="icon-button" aria-label={archived ? t(`恢复 ${name}`, `Restore ${name}`) : t(`移除 ${name}`, `Remove ${name}`)}
+                  title={archived ? t("恢复", "Restore") : t("移除", "Remove")} onClick={() => void changePoolPerson(id, archived)}>
+                  {archived ? <ArrowCounterClockwise size={16} aria-hidden /> : <UserMinus size={16} aria-hidden />}
+                </button>
+              </span>}
             </div>;
           })}
         </fieldset>
-        <details className="resource-pool-defaults">
-          <summary>{t("默认项目岗位配比", "Default project role mix")} · {total}% / 100%</summary>
-          <fieldset disabled={!onSave || saving}>
-            {resourceRoles.map((role) => <label className="resource-pool-mix-row" key={role}>
-              <span>{roleLabel(role)}</span>
-              <span className="resource-pool-slider">
-                <input type="range" min={0} max={100} value={mix[role]} aria-valuetext={`${mix[role]}%`}
-                  onChange={(event) => setDraft({ ...active, mix: { ...mix, [role]: Math.min(100 - total + mix[role], event.target.valueAsNumber) } })} />
-                <output>{mix[role]}%</output>
-              </span>
-            </label>)}
-          </fieldset>
-        </details>
-        {onSave && <div className="modal-actions">
-          <button type="button" className="button primary" disabled={saving || !draft || !!extraKind} onClick={async () => {
-            if (!draft) return;
-            setSaving(true);
-            try {
-              if (await onSave(draft)) {
-                setDraft(null);
-                setSettingsOpen(false);
-              }
-            } finally {
-              setSaving(false);
-            }
-          }}>{saving ? t("保存中", "Saving") : t("保存设置", "Save settings")}</button>
-          <button type="button" className="button" disabled={saving} onClick={() => { setDraft(null); setExtraKind(null); setSettingsOpen(false); }}>{t("取消", "Cancel")}</button>
-        </div>}
       </Modal>
     </section>
   );

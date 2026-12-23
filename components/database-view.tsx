@@ -2410,7 +2410,7 @@ function DatabaseViewBody({
     return mutate(key ? keyed(body, key) : body);
   };
   const manageContracts = useCallback(async (command: Record<string, unknown>) =>
-    await mutate({ pageId: page.id, ...command }, { refresh: command.action === "admin.resourceContracts.project" || command.action === "admin.resourceContracts.confirmProject" }) as import("@/lib/resource-contracts").ContractManagement,
+    await mutate({ pageId: page.id, ...command }, { refresh: /(?:\.project|Project)$/.test(String(command.action)) }) as import("@/lib/resource-contracts").ContractManagement,
     [mutate, page.id]);
   const act = async (b: Record<string, unknown>) => {
     try {
@@ -5236,8 +5236,9 @@ function DatabaseViewBody({
           members={members}
           settings={data.database.settings?.resourcePlan ?? {}}
           paged={!!data.rowsPaged}
-          onAddPerson={editable ? async (person) => await act({ action: "resourcePlan.person.add", person }) as
+          onManagePerson={editable ? async (operation, input) => await act({ action: `resourcePlan.person.${operation}`, ...input }) as
             { personId: string; resourcePlan: import("@/lib/resource-plan").ResourcePlanSettings } | null : undefined}
+          onManageProject={editable ? async (operation, project) => !!(await act({ action: `resourcePlan.project.${operation}`, project })) : undefined}
           onSave={editable ? async (resourcePlan) => !!(await act({ action: "database.settings", settings: { resourcePlan } })) : undefined}
           onAllocate={editable && fields.some((field) => field.id === "end" && field.type === "date") &&
             ["title", "person", "hours", "start", "week", "end"].every((id) => !data.readOnlyFields?.includes(id))

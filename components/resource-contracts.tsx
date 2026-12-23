@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useEffectEvent, useId, useMemo, useState } from "react";
-import type { ContractManagement, ResourceContract } from "@/lib/resource-contracts";
+import { ratePerDay, ratePerMonth, type ContractManagement, type ResourceContract } from "@/lib/resource-contracts";
 import type { User } from "@/lib/types";
 import { useLocale } from "./i18n";
 import DateInput from "./date-input";
 import { Select } from "./select";
 import { Modal } from "./ui";
+import { confirmDanger } from "./confirm-dialog";
 import styles from "./resource-contracts.module.css";
 
 export type ContractCommand = (command: Record<string, unknown>) => Promise<ContractManagement>;
@@ -88,12 +89,13 @@ export function ResourceContracts({ members, names, revision, command, onClose }
   }
 
   function submitContract(form: FormData, previous?: ResourceContract) {
-    const number = previous?.number ?? String(form.get("number")).trim();
+    const number = String(form.get("number")).trim();
     void save({
       action: previous ? "admin.resourceContracts.update" : "admin.resourceContracts.create",
+      previousNumber: previous?.number,
       contract: { number, name: String(form.get("name") ?? "").trim() || null, signedOn: signedOn || null,
         customer: form.get("customer"), amountCents: Math.round(Number(form.get("amount")) * 100) },
-    }, () => { select(number); setEditing(null); });
+    }, () => chooseContract(number));
   }
 
   const content = <div className={onClose ? styles.body : `${styles.body} ${styles.inline}`}>
@@ -152,13 +154,13 @@ export function ResourceContracts({ members, names, revision, command, onClose }
           }
         </div>
         {showRates && <section className={styles.panel} aria-label={t("人员单价", "Personnel rates")}>
-          <p>{t("日单价自生效日期起用于排期成本计算。同一人员、同一日期再次保存会更新该条单价。", "Daily rates apply from their effective date. Saving the same person and date updates that rate.")}</p>
+          <p>{t("按月录入单价，日单价 = 月单价 ÷ 21.75。从生效日期起计入成本。", "Enter a monthly rate. The daily rate is the monthly rate divided by 21.75, effective from the chosen date.")}</p>
           <form className={`${styles.form} ${styles.datedForm}`} onSubmit={(event) => {
             event.preventDefault();
             if (!effectiveOn) return;
             const form = new FormData(event.currentTarget);
             void save({ action: "admin.resourceContracts.rate", rate: {
-              personId: form.get("person"), effectiveOn, centsPerDay: Math.round(Number(form.get("rate")) * 100),
+              personId: form.get("person"), effectiveOn, centsPerMonth: Math.round(Number(form.get("rate")) * 100),
             } });
           }}>
             <label>{t("人员", "Person")}<Select name="person" required defaultValue="" aria-label={t("人员", "Person")}>
@@ -167,13 +169,13 @@ export function ResourceContracts({ members, names, revision, command, onClose }
             </Select></label>
             <label>{t("生效日期", "Effective date")}<DateInput name={t("生效日期", "Effective date")}
               value={effectiveOn} onChange={setEffectiveOn} commit="change" allowTime={false} now={false} /></label>
-            <label>{t("日单价（元）", "Daily rate (CNY)")}<input type="number" name="rate" min="0" max="1000000000" step="0.01" required /></label>
+            <label>{t("月单价（元）", "Monthly rate (CNY)")}<input type="number" name="rate" min="0" max="1000000000" step="0.01" required /></label>
             <button className="button primary" disabled={busy || !effectiveOn}>{t("保存单价", "Save rate")}</button>
           </form>
           {data.rates.length > 0 && <ul className={styles.rates}>
             {[...data.rates].sort((a, b) => b.effectiveOn.localeCompare(a.effectiveOn)).map((rate) =>
               <li key={JSON.stringify([rate.personId, rate.effectiveOn])}>
-                {memberNames.get(rate.personId) ?? t("已离开成员", "Former member")} · <time>{rate.effectiveOn}</time> · {money.format(rate.centsPerDay / 100)}
+                {memberNames.get(rate.personId) ?? t("已离开成员", "Former member")} · <time>{rate.effectiveOn}</time> · {money.format(ratePerMonth(rate) / 100)}{t("/月", "/month")} · {money.format(ratePerDay(rate) / 100)}{t("/天", "/day")}
               </li>)}
           </ul>}
         </section>}
@@ -181,7 +183,7 @@ export function ResourceContracts({ members, names, revision, command, onClose }
           event.preventDefault();
           submitContract(new FormData(event.currentTarget), editing === "edit" ? contract : undefined);
         }}>
-          <label>{t("合同编号", "Contract number")}<input name="number" required maxLength={200} readOnly={editing === "edit"}
+          <label>{t("合同编号", "Contract number")}<input name="number" required maxLength={200}
             defaultValue={editing === "edit" ? contract?.number : ""} /></label>
           <label>{t("合同名称", "Contract name")}<input name="name" maxLength={200} required={editing === "new"}
             defaultValue={editing === "edit" ? contract?.name ?? "" : ""} /></label>
@@ -210,6 +212,12 @@ export function ResourceContracts({ members, names, revision, command, onClose }
           <div className={styles.toolbar}>
             <h3>{t("合同项目", "Contract projects")}{!onClose && ` · ${contract.number}`}</h3>
             <button type="button" className="button" onClick={() => { setSignedOn(contract.signedOn ?? ""); setEditing("edit"); }}>{t("编辑合同", "Edit contract")}</button>
+            <button type="button" className="button danger" disabled={busy || projectCosts.length > 0}
+              title={projectCosts.length ? t("请先删除合同下的项目", "Delete the contract's projects first") : undefined}
+              onClick={async () => {
+                if (await confirmDanger(t("删除这份合同？", "Delete this contract?"), t("删除", "Delete"), { dismiss: t("取消", "Cancel") }))
+                  void save({ action: "admin.resourceContracts.delete", contract: { number: contract.number } }, () => chooseContract(""));
+              }}>{t("删除合同", "Delete contract")}</button>
           </div>
           <form className={styles.form} key={contract.number} onSubmit={(event) => {
             event.preventDefault();
@@ -253,22 +261,26 @@ export function ResourceContracts({ members, names, revision, command, onClose }
               ? money.format(people.reduce((sum, [, cost]) => sum + cost.cents, 0) / 100)
               : t("暂无排期成本", "No planned cost")}</span></summary>
             <p className={styles.projectNumber}>{t("项目编号", "Project number")} <strong>{project.number}</strong></p>
-            {project.tentative && <form className={styles.form} onSubmit={(event) => {
+            <form className={styles.form} key={JSON.stringify([project.id, project.name, project.number, project.tentative])} onSubmit={(event) => {
               event.preventDefault();
-              const name = new FormData(event.currentTarget).get("name");
-              void save({ action: "admin.resourceContracts.confirmProject", project: { projectId: project.id, name } });
+              const fields = new FormData(event.currentTarget);
+              const number = String(fields.get("number") ?? "").trim();
+              void save({
+                action: project.tentative && (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "confirm"
+                  ? "admin.resourceContracts.confirmProject" : "admin.resourceContracts.updateProject",
+                project: { projectId: project.id, name: fields.get("name"), number: number || undefined },
+              });
             }}>
-              <label>{t("正式项目名称", "Confirmed project name")}<input name="name" required maxLength={200} defaultValue={project.name} /></label>
-              <button className="button" disabled={busy}>{t("确认项目", "Confirm project")}</button>
-            </form>}
-            {project.automaticNumber && <form className={styles.form} onSubmit={(event) => {
-              event.preventDefault();
-              const number = new FormData(event.currentTarget).get("number");
-              void save({ action: "admin.resourceContracts.projectNumber", project: { projectId: project.id, number } });
-            }}>
-              <label>{t("正式项目编号", "Permanent project number")}<input name="number" required maxLength={64} placeholder="PRJ-2027-001" /></label>
-              <button className="button" disabled={busy}>{t("保存编号", "Save number")}</button>
-            </form>}
+              <label>{t("项目名称", "Project name")}<input name="name" required maxLength={200} defaultValue={project.name} /></label>
+              <label>{t("项目编号", "Project number")}<input name="number" maxLength={64}
+                defaultValue={project.automaticNumber ? "" : project.number} placeholder={project.automaticNumber ? project.number : undefined} /></label>
+              <button className="button" disabled={busy}>{t("保存项目", "Save project")}</button>
+              {project.tentative && <button className="button primary" disabled={busy} type="submit" value="confirm">{t("确认项目", "Confirm project")}</button>}
+              <button className="button danger" type="button" disabled={busy} onClick={async () => {
+                if (await confirmDanger(t("删除这个项目？已有排期的项目需先处理排期。", "Delete this project? Move or remove its allocations first."), t("删除", "Delete"), { dismiss: t("取消", "Cancel") }))
+                  void save({ action: "admin.resourceContracts.deleteProject", project: { projectId: project.id } });
+              }}>{t("删除项目", "Delete project")}</button>
+            </form>
             {people.length > 0 && <dl className={styles.people}>
               {people.map(([id, cost]) => <div key={id}>
                 <dt>{memberNames.get(id) ?? t("已离开成员", "Former member")}</dt>

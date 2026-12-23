@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { personIds } from "./person-values";
-import { resourceAllocationDays } from "./resource-plan";
+import { hoursPerWorkday, resourceAllocationDays, standardWorkdaysPerMonth } from "./resource-plan";
 import type { HolidayCalendarYear } from "./holiday-calendar-schema";
 
 const label = z.string().trim().min(1).max(200);
@@ -20,12 +20,19 @@ export const projectNumberSchema = z.string().trim().min(1).max(64)
   .refine((value) => !value.startsWith(projectNumberPrefix), "ABP- is reserved for automatically assigned project numbers.");
 export const newContractProjectSchema = projectSchema.extend({ number: projectNumberSchema });
 export const assignProjectNumberSchema = z.object({ projectId: z.uuid(), number: projectNumberSchema });
-export const rateSchema = z.object({ personId: label, effectiveOn: date, centsPerDay: cents });
+const rateBase = z.object({ personId: label, effectiveOn: date });
+export const rateSchema = z.union([rateBase.extend({ centsPerMonth: cents }), rateBase.extend({ centsPerDay: cents })]);
 
 export type ResourceContract = z.infer<typeof contractSchema>;
 export type ContractProject = z.infer<typeof projectSchema> & { id: string };
 export type NumberedContractProject = ContractProject & { number: string; automaticNumber: boolean };
 export type ResourceRate = z.infer<typeof rateSchema>;
+export function ratePerDay(rate: ResourceRate) {
+  return "centsPerMonth" in rate ? rate.centsPerMonth / standardWorkdaysPerMonth : rate.centsPerDay;
+}
+export function ratePerMonth(rate: ResourceRate) {
+  return "centsPerMonth" in rate ? rate.centsPerMonth : rate.centsPerDay * standardWorkdaysPerMonth;
+}
 export type ContractFinance = { contracts: ResourceContract[]; rates: ResourceRate[] };
 
 export type ContractManagement = ContractFinance & { projects: NumberedContractProject[]; costs: readonly (readonly [string, { people: [string, PersonCost][]; incomplete: boolean }])[] | null };
@@ -76,19 +83,20 @@ export function estimateProjectCosts(
       const history = rateHistory.get(id) ?? [];
       let from = allocation.start;
       let rate: number | undefined;
-      for (const { effectiveOn, centsPerDay } of history) {
+      for (const entry of history) {
+        const { effectiveOn } = entry;
         if (effectiveOn > allocation.end) break;
         if (effectiveOn > from) {
           const hours = allocation.daysBetween(from, effectiveOn) * hoursPerDay;
           if (rate === undefined) cost.unratedHours += hours;
-          else cost.cents += hours / 8 * rate;
+          else cost.cents += hours / hoursPerWorkday * rate;
           from = effectiveOn;
         }
-        rate = centsPerDay;
+        rate = ratePerDay(entry);
       }
       const hours = allocation.daysBetween(from) * hoursPerDay;
       if (rate === undefined) cost.unratedHours += hours;
-      else cost.cents += hours / 8 * rate;
+      else cost.cents += hours / hoursPerWorkday * rate;
       people.set(id, cost);
     }
   }

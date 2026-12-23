@@ -233,9 +233,12 @@ export async function validateCellPatch(
       const extraPeople = key === "person" && ids.some((uid) => planPersonId.test(uid))
         ? (await (await import("./database-settings")).databaseSettings(page.id)).resourcePlan?.extraPeople
         : undefined;
-      for (const uid of ids)
+      for (const uid of ids) {
+        if (extraPeople?.[uid]?.archived && !personIds(before?.[key]).includes(uid))
+          throw new HttpError(409, "This resource person is archived.");
         if (!Object.hasOwn(extraPeople ?? {}, uid) && !(await one("SELECT user_id FROM members WHERE workspace_id=? AND user_id=?", page.workspace_id, uid)))
           throw new HttpError(400, "Mitglied fehlt.");
+      }
       result[key] = personCell(f, ids);
     } else if (f.type === "aliases") result[key] = parseAliases(value);
     else if (f.type === "checklist")

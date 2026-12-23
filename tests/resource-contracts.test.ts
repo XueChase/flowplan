@@ -118,7 +118,7 @@ test("resource contracts are private and projects appear in the shared resource 
     const planCells = { title: project.name, start: "2027-02-01", end: "2027-02-28", hours: 24 };
     for (const person of [outsider, vacant]) {
       await post({ action: "row.create", cells: { ...planCells, person } });
-      await post({ action: "admin.resourceContracts.rate", rate: { personId: person, effectiveOn: "2027-01-01", centsPerDay: 10_000 } });
+      await post({ action: "admin.resourceContracts.rate", rate: { personId: person, effectiveOn: "2027-01-01", centsPerMonth: 217_500 } });
     }
     await assert.rejects(post({ action: "row.create", cells: { ...planCells, person: `plan-person:${id()}` } }), { status: 400 });
     const confirmed = await post({ action: "admin.resourceContracts.confirmProject",
@@ -129,6 +129,42 @@ test("resource contracts are private and projects appear in the shared resource 
     const searched = await resourcePlanData(admin, pageId, new URLSearchParams({ year: "2027", query: "Open designer" }));
     assert.ok("plan" in searched);
     assert.equal(searched.count, 1);
+    const edited = await post({ action: "resourcePlan.person.update", personId: vacant,
+      person: { name: "Designer hired", kind: "manual", role: "ui" },
+    }) as { resourcePlan: import("../lib/resource-plan").ResourcePlanSettings };
+    assert.equal(edited.resourcePlan.extraPeople?.[vacant]?.name, "Designer hired");
+    const archived = await post({ action: "resourcePlan.person.remove", personId: vacant }) as typeof edited;
+    assert.equal(archived.resourcePlan.extraPeople?.[vacant]?.archived, true);
+    await assert.rejects(post({ action: "row.create", cells: { ...planCells, person: vacant } }), { status: 409 });
+    const reactivated = await post({ action: "resourcePlan.person.restore", personId: vacant }) as typeof edited;
+    assert.equal(reactivated.resourcePlan.extraPeople?.[vacant]?.archived, false);
+    const unused = await post({ action: "resourcePlan.person.add", person: { name: "Unused", kind: "vacancy", role: "qa" } }) as { personId: string };
+    const removed = await post({ action: "resourcePlan.person.remove", personId: unused.personId }) as typeof edited;
+    assert.equal(removed.resourcePlan.extraPeople?.[unused.personId], undefined);
+    const excluded = await post({ action: "resourcePlan.person.remove", personId: admin.id }) as typeof edited;
+    assert.deepEqual(excluded.resourcePlan.excludedMembers, [admin.id]);
+    const included = await post({ action: "resourcePlan.person.restore", personId: admin.id }) as typeof edited;
+    assert.deepEqual(included.resourcePlan.excludedMembers, []);
+    await assert.rejects(post({ action: "admin.resourceContracts.deleteProject", project: { projectId: project.id } }), { status: 409 });
+    await assert.rejects(post({ action: "admin.resourceContracts.delete", contract: { number: "C1" } }), { status: 409 });
+    const renamed = await post({ action: "admin.resourceContracts.update", previousNumber: "C1",
+      contract: { ...contract, number: "C2" },
+    }) as import("../lib/resource-contracts").ContractManagement;
+    assert.equal(renamed.projects.find(({ id }) => id === project.id)?.contractNumber, "C2");
+    const updatedProject = await post({ action: "admin.resourceContracts.updateProject",
+      project: { projectId: project.id, name: "Implementation II", number: "PRJ-005" },
+    }) as import("../lib/resource-contracts").ContractManagement;
+    assert.equal(updatedProject.projects.find(({ id }) => id === project.id)?.number, "PRJ-005");
+    assert.equal(updatedProject.costs?.find(([name]) => name === "Implementation II")?.[1].people.length, 2);
+    await post({ action: "admin.resourceContracts.create", contract: { ...contract, number: "C3" } });
+    const draftContract = await post({ action: "admin.resourceContracts.project",
+      project: { contractNumber: "C3", name: "Discarded project", number: "PRJ-006" },
+    }) as import("../lib/resource-contracts").ContractManagement;
+    await post({ action: "admin.resourceContracts.deleteProject",
+      project: { projectId: draftContract.projects.find(({ number }) => number === "PRJ-006")!.id },
+    });
+    const removedContract = await post({ action: "admin.resourceContracts.delete", contract: { number: "C3" } }) as typeof draftContract;
+    assert.ok(!removedContract.contracts.some(({ number }) => number === "C3"));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

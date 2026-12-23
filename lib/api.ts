@@ -249,7 +249,7 @@ import { appRows, presentRows, rowsCursor, slimRow } from "./row-delta";
 import { annualResourcePlan, initialResourcePlanYear, isResourcePlan, packAnnualResourcePlan, planPersonId, resourcePlanRowsForYear, resourceRoles, type ResourcePlanOverview } from "./resource-plan";
 import { estimateProjectCosts } from "./resource-contracts";
 import { queryRows } from "./database";
-import { assignProjectNumber, confirmContractProject, contractFinance, contractProjects, linkContractProject, numberedContractProjects, saveResourceContract, saveResourceRate } from "./resource-contract-store";
+import { assignProjectNumber, updateContractProject, removeContractProject, removeResourceContract, contractFinance, contractProjects, linkContractProject, numberedContractProjects, saveResourceContract, saveResourceRate } from "./resource-contract-store";
 import {
   moveRow,
   maintainRowOrders,
@@ -1319,6 +1319,37 @@ async function runCommand(
   };
   // Work that must only happen once the transaction is committed.
   const afterCommit: (() => unknown)[] = [];
+  const hasProjectRows = async (pageId: string, name: string) =>
+    (await rows(pageId)).some(({ cells }) => typeof cells.title === "string" && cells.title.trim() === name);
+  const requireUnusedResourceProject = async (pageId: string, name: string) => {
+    const trashed = await all<{ payload: string }>("SELECT payload FROM row_trash WHERE page_id=?", pageId);
+    if (await hasProjectRows(pageId, name) || trashed.some(({ payload }) => {
+      const entry = JSON.parse(payload);
+      const cells = typeof entry.row?.cells === "string" ? JSON.parse(entry.row.cells) : entry.row?.cells;
+      return typeof cells?.title === "string" && cells.title.trim() === name;
+    })) throw new HttpError(409, "This project still has allocations. Move or remove them before deleting it.");
+  };
+  const renameResourceProject = async (p: Page, from: string, to: string) => {
+    if (from === to) return;
+    const plan = await database(p.id);
+    const settings = plan.settings?.resourcePlan;
+    if (settings?.projects?.includes(to) || (await contractProjects(p.id)).some(({ name }) => name === to) || await hasProjectRows(p.id, to))
+      throw new HttpError(409, "This project name is already in use.");
+    for (const row of await rows(p.id)) {
+      if (typeof row.cells.title !== "string" || row.cells.title.trim() !== from) continue;
+      await command(user, { action: "row.update", pageId: p.id, rowId: row.id, version: row.version, cells: { title: to } },
+        true, undefined, afterCommit);
+    }
+    let projectMixes = { ...settings?.projectMixes };
+    if (Object.hasOwn(projectMixes, from)) {
+      projectMixes = { ...projectMixes, [to]: projectMixes[from] };
+      delete projectMixes[from];
+    }
+    if (settings) await updateDatabaseSettings(user, p, plan.fields, {
+      resourcePlan: { ...settings, projectMixes, projects: settings.projects?.map((name) => name === from ? to : name) },
+    });
+  };
+
   // A page shared with a person (page.share, an approved request): the
   // invitation or the e-mail goes out once committed.
   const sharedWithMail = (shared: Awaited<ReturnType<typeof sharePage>>) => {
@@ -4106,6 +4137,9 @@ async function runCommand(
       case "admin.resourceContracts.create":
       case "admin.resourceContracts.update":
       case "admin.resourceContracts.project":
+      case "admin.resourceContracts.delete":
+      case "admin.resourceContracts.deleteProject":
+      case "admin.resourceContracts.updateProject":
       case "admin.resourceContracts.confirmProject":
       case "admin.resourceContracts.projectNumber":
       case "admin.resourceContracts.rate": {
@@ -4113,22 +4147,22 @@ async function runCommand(
         const p = await write();
         if (!isResourcePlan(await database(p.id))) throw new HttpError(400, "A resource plan is required.");
         if (action === "admin.resourceContracts.create" || action === "admin.resourceContracts.update")
-          await saveResourceContract(p.id, b.contract, action.endsWith(".update"));
+          await saveResourceContract(p.id, b.contract, action.endsWith(".update"), b.previousNumber);
         if (action === "admin.resourceContracts.project") await linkContractProject(p.id, b.project);
-        if (action === "admin.resourceContracts.confirmProject") await confirmContractProject(p.id, b.project, async (from, to) => {
-          const existing = await rows(p.id);
-          const settings = (await database(p.id)).settings?.resourcePlan;
-          if (settings?.projects?.includes(to) || existing.some(({ cells }) => typeof cells.title === "string" && cells.title.trim() === to))
-            throw new HttpError(409, "This project name already has allocations.");
-          for (const row of existing) {
-            if (typeof row.cells.title !== "string" || row.cells.title.trim() !== from) continue;
-            await command(user, { action: "row.update", pageId: p.id, rowId: row.id, version: row.version, cells: { title: to } },
-              true, undefined, afterCommit);
+        if (action === "admin.resourceContracts.delete") await removeResourceContract(p.id, b.contract);
+        if (action === "admin.resourceContracts.deleteProject") await removeContractProject(p.id, b.project, async (name) => {
+          await requireUnusedResourceProject(p.id, name);
+          const settings = (await databaseSettings(p.id)).resourcePlan;
+          if (settings) {
+            const projectMixes = { ...settings.projectMixes };
+            delete projectMixes[name];
+            await updateDatabaseSettings(user, p, (await database(p.id)).fields, {
+              resourcePlan: { ...settings, projectMixes, projects: settings.projects?.filter((project) => project !== name) },
+            });
           }
-          if (settings?.projects?.includes(from)) await updateDatabaseSettings(user, p, (await database(p.id)).fields, {
-            resourcePlan: { ...settings, projects: settings.projects.map((name) => name === from ? to : name) },
-          });
         });
+        if (action === "admin.resourceContracts.confirmProject" || action === "admin.resourceContracts.updateProject")
+          await updateContractProject(p.id, b.project, (from, to) => renameResourceProject(p, from, to), action.endsWith(".confirmProject"));
         if (action === "admin.resourceContracts.projectNumber") await assignProjectNumber(p.id, b.project);
         if (action === "admin.resourceContracts.rate") await saveResourceRate(p.id, p.workspace_id, b.rate);
         const finance = await contractFinance(p.id);
@@ -4143,23 +4177,76 @@ async function runCommand(
         result = { ...finance, projects, costs };
         break;
       }
-      case "resourcePlan.person.add": {
+      case "resourcePlan.project.update":
+      case "resourcePlan.project.delete": {
         const p = await write();
         const plan = await database(p.id);
         if (!isResourcePlan(plan)) throw new HttpError(400, "A resource plan is required.");
-        const { name, kind, role } = z.object({
-          name: z.string().trim().min(1).max(80),
-          kind: z.enum(["manual", "vacancy"]),
-          role: z.enum(resourceRoles),
-        }).parse(b.person);
+        const { current, name } = z.object({ current: z.string().trim().min(1).max(200), name: z.string().trim().min(1).max(200).optional() }).parse(b.project);
+        const settings = plan.settings?.resourcePlan ?? {};
+        if ((await contractProjects(p.id)).some((project) => project.name === current))
+          throw new HttpError(409, "Manage this project from the contract view.");
+        if (!(settings.projects?.includes(current) || await hasProjectRows(p.id, current))) throw new HttpError(404, "Project not found.");
+        if (action.endsWith(".update")) {
+          await renameResourceProject(p, current, z.string().parse(name));
+        } else {
+          await requireUnusedResourceProject(p.id, current);
+          const projectMixes = { ...settings.projectMixes };
+          delete projectMixes[current];
+          await updateDatabaseSettings(user, p, plan.fields, {
+            resourcePlan: { ...settings, projectMixes, projects: settings.projects?.filter((project) => project !== current) },
+          });
+        }
+        break;
+      }
+      case "resourcePlan.person.add":
+      case "resourcePlan.person.update":
+      case "resourcePlan.person.remove":
+      case "resourcePlan.person.restore": {
+        const p = await write();
+        const plan = await database(p.id);
+        if (!isResourcePlan(plan)) throw new HttpError(400, "A resource plan is required.");
+        const mode = action.slice("resourcePlan.person.".length);
+        const personId = mode === "add" ? `plan-person:${id()}` : z.string().min(1).max(100).parse(b.personId);
         const settings = (await databaseSettings(p.id)).resourcePlan ?? {};
-        const personId = `plan-person:${id()}`;
+        const extraPeople = { ...settings.extraPeople };
+        const roles = { ...settings.roles };
+        const availability = { ...settings.availability };
+        if (!planPersonId.test(personId)) {
+          if (!["remove", "restore"].includes(mode) || !(await one("SELECT 1 FROM members WHERE workspace_id=? AND user_id=?", p.workspace_id, personId)))
+            throw new HttpError(404, "Resource person not found.");
+          const excludedMembers = new Set(settings.excludedMembers ?? []);
+          if (mode === "remove") excludedMembers.add(personId);
+          else excludedMembers.delete(personId);
+          await autoDatabaseSnapshot(user, p);
+          const saved = await updateDatabaseSettings(user, p, plan.fields, { resourcePlan: { ...settings, excludedMembers: [...excludedMembers] } });
+          result = { personId, resourcePlan: saved.resourcePlan };
+          break;
+        }
+        if (mode !== "add" && !Object.hasOwn(extraPeople, personId)) throw new HttpError(404, "Resource person not found.");
+        if (mode === "remove") {
+          const hasHistory = (await rows(p.id)).some(({ cells }) => personIds(cells.person).includes(personId))
+            || !!(await one("SELECT 1 FROM row_trash WHERE page_id=? AND payload LIKE ?", p.id, `%${personId}%`))
+            || !!(await one("SELECT 1 FROM resource_contract_entries WHERE page_id=? AND kind='rate' AND entry_key LIKE ?", p.id, `%${personId}%`));
+          if (hasHistory) extraPeople[personId] = { ...extraPeople[personId], archived: true };
+          else {
+            delete extraPeople[personId];
+            delete roles[personId];
+            delete availability[personId];
+          }
+        } else if (mode === "restore") {
+          extraPeople[personId] = { ...extraPeople[personId], archived: false };
+        } else {
+          const { name, kind, role } = z.object({
+            name: z.string().trim().min(1).max(80), kind: z.enum(["manual", "vacancy"]), role: z.enum(resourceRoles),
+          }).parse(b.person);
+          extraPeople[personId] = { ...extraPeople[personId], name, kind };
+          roles[personId] = role;
+        }
         await autoDatabaseSnapshot(user, p);
-        const saved = await updateDatabaseSettings(user, p, plan.fields, { resourcePlan: {
-          ...settings,
-          extraPeople: { ...settings.extraPeople, [personId]: { name, kind } },
-          roles: { ...settings.roles, [personId]: role },
-        } });
+        const saved = await updateDatabaseSettings(user, p, plan.fields, {
+          resourcePlan: { ...settings, extraPeople, roles, availability },
+        });
         result = { personId, resourcePlan: saved.resourcePlan };
         break;
       }

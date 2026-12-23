@@ -15,11 +15,14 @@ const mixSchema = z.object({
 }).refine((mix) => Object.values(mix).reduce((sum, value) => sum + value, 0) <= 100);
 export const planPersonId = /^plan-person:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 export const resourcePlanSchema = z.object({
+  excludedMembers: z.array(z.string().min(1).max(100)).max(500).optional(),
   extraPeople: z.record(z.string().regex(planPersonId), z.object({
     name: z.string().trim().min(1).max(80),
     kind: z.enum(["manual", "vacancy"]),
+    archived: z.boolean().optional(),
   })).refine((people) => Object.keys(people).length <= 500).optional(),
   mix: mixSchema.optional(),
+  projectMixes: z.record(z.string().min(1).max(200), mixSchema).optional(),
   roles: z.record(z.string().min(1).max(500), z.enum(resourceRoles)).optional(),
   projects: z.array(z.string().trim().min(1).max(200)).max(500).optional(),
   availability: z.record(z.string().min(1).max(500), percent).optional(),
@@ -49,8 +52,17 @@ export function resourcePlanTimeline(name: string, startField: "start" | "week" 
   };
 }
 
+export const standardWorkdaysPerMonth = 21.75;
+export const hoursPerWorkday = 8;
+export const standardMonthHours = standardWorkdaysPerMonth * hoursPerWorkday;
+export type ResourceAllocationUnit = "month" | "day" | "hour";
+
+export function allocationUnitHours(unit: ResourceAllocationUnit, monthCapacity: number) {
+  return unit === "month" ? monthCapacity : unit === "day" ? hoursPerWorkday : 1;
+}
+
 const dayMs = 86_400_000;
-const dailyCapacity = 8;
+const dailyCapacity = hoursPerWorkday;
 const asDay = (value: unknown) => {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(value)) return NaN;
   const date = value.slice(0, 10);
