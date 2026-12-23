@@ -27,6 +27,7 @@ export function ResourceContracts({ members, names, revision, command, onClose }
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [selected, select] = useState("");
+  const [signedOn, setSignedOn] = useState("");
   const [editing, setEditing] = useState<"new" | "edit" | null>(null);
   const [showRates, setShowRates] = useState(false);
   const [effectiveOn, setEffectiveOn] = useState("");
@@ -84,7 +85,8 @@ export function ResourceContracts({ members, names, revision, command, onClose }
     const number = previous?.number ?? String(form.get("number")).trim();
     void save({
       action: previous ? "admin.resourceContracts.update" : "admin.resourceContracts.create",
-      contract: { number, customer: form.get("customer"), amountCents: Math.round(Number(form.get("amount")) * 100) },
+      contract: { number, name: String(form.get("name") ?? "").trim() || null, signedOn: signedOn || null,
+        customer: form.get("customer"), amountCents: Math.round(Number(form.get("amount")) * 100) },
     }, () => { select(number); setEditing(null); });
   }
 
@@ -102,11 +104,11 @@ export function ResourceContracts({ members, names, revision, command, onClose }
             </div>}
             {onClose && contract && <Select aria-label={t("选择合同", "Select contract")} value={contract.number}
               onChange={(event) => chooseContract(event.target.value)}>
-              {data.contracts.map((item) => <option key={item.number} value={item.number}>{item.number} · {item.customer}</option>)}
+              {data.contracts.map((item) => <option key={item.number} value={item.number}>{item.number} · {item.name ?? item.customer}</option>)}
             </Select>}
             <div className={styles.actions}>
               <button type="button" className="button" aria-expanded={showRates} onClick={() => { setEffectiveOn(""); setShowRates(!showRates); }}>{t("人员单价", "Personnel rates")}</button>
-              <button type="button" className="button primary" onClick={() => setEditing("new")}>{t("新建合同", "New contract")}</button>
+              <button type="button" className="button primary" onClick={() => { setSignedOn(""); setEditing("new"); }}>{t("新建合同", "New contract")}</button>
             </div>
           </div>
           {!onClose && data.contracts.length > 0 &&
@@ -114,18 +116,22 @@ export function ResourceContracts({ members, names, revision, command, onClose }
               <table>
                 <thead><tr>
                   <th scope="col">{t("合同编号", "Contract number")}</th>
+                  <th scope="col">{t("合同名称", "Contract name")}</th>
                   <th scope="col">{t("客户", "Customer")}</th>
+                  <th scope="col">{t("签约日期", "Signing date")}</th>
                   <th scope="col">{t("项目数", "Projects")}</th>
                   <th scope="col">{t("合同金额", "Amount")}</th>
                   <th scope="col">{t("预计人员成本", "Forecast cost")}</th>
                   <th scope="col">{t("预计人力利润率", "Forecast labor margin")}</th>
                 </tr></thead>
-                <tbody>{data.contracts.map(({ number, customer, amountCents }) => {
+                <tbody>{data.contracts.map(({ number, name, customer, signedOn, amountCents }) => {
                   const summary = estimates.get(number)!;
                   return <tr key={number} data-selected={contract?.number === number || undefined}>
                     <th scope="row"><button className={styles.contractLink} type="button" aria-pressed={contract?.number === number}
                       onClick={() => chooseContract(number)}>{number}</button></th>
+                    <td>{name ?? "—"}</td>
                     <td>{customer}</td>
+                    <td>{signedOn ? <time dateTime={signedOn}>{signedOn}</time> : "—"}</td>
                     <td>{summary.projectCosts.length}</td>
                     <td>{money.format(amountCents / 100)}</td>
                     <td>{costs && summary.planned.length ? money.format(summary.totalCost / 100) : "—"}
@@ -141,7 +147,7 @@ export function ResourceContracts({ members, names, revision, command, onClose }
         </div>
         {showRates && <section className={styles.panel} aria-label={t("人员单价", "Personnel rates")}>
           <p>{t("日单价自生效日期起用于排期成本计算。同一人员、同一日期再次保存会更新该条单价。", "Daily rates apply from their effective date. Saving the same person and date updates that rate.")}</p>
-          <form className={`${styles.form} ${styles.rateForm}`} onSubmit={(event) => {
+          <form className={`${styles.form} ${styles.datedForm}`} onSubmit={(event) => {
             event.preventDefault();
             if (!effectiveOn) return;
             const form = new FormData(event.currentTarget);
@@ -165,12 +171,16 @@ export function ResourceContracts({ members, names, revision, command, onClose }
               </li>)}
           </ul>}
         </section>}
-        {editing && <form key={editing === "edit" ? contract?.number : "new"} className={styles.form} onSubmit={(event) => {
+        {editing && <form key={editing === "edit" ? contract?.number : "new"} className={`${styles.form} ${styles.datedForm}`} onSubmit={(event) => {
           event.preventDefault();
           submitContract(new FormData(event.currentTarget), editing === "edit" ? contract : undefined);
         }}>
           <label>{t("合同编号", "Contract number")}<input name="number" required maxLength={200} readOnly={editing === "edit"}
             defaultValue={editing === "edit" ? contract?.number : ""} /></label>
+          <label>{t("合同名称", "Contract name")}<input name="name" maxLength={200} required={editing === "new"}
+            defaultValue={editing === "edit" ? contract?.name ?? "" : ""} /></label>
+          <label>{t("签约日期", "Signing date")}<DateInput name={t("签约日期", "Signing date")}
+            value={signedOn} onChange={setSignedOn} commit="change" allowTime={false} now={false} /></label>
           <label>{t("客户", "Customer")}<input name="customer" required maxLength={200} defaultValue={editing === "edit" ? contract?.customer : ""} /></label>
           <label>{t("合同金额（元）", "Contract amount (CNY)")}<input name="amount" type="number" required min="0.01" max="1000000000" step="0.01"
             defaultValue={editing === "edit" && contract ? contract.amountCents / 100 : ""} /></label>
@@ -179,6 +189,9 @@ export function ResourceContracts({ members, names, revision, command, onClose }
         </form>}
         {onClose && !contract && !editing && <p>{t("还没有合同。创建合同后即可添加项目。", "Create a contract to start adding projects.")}</p>}
         {contract && <>
+          {onClose && (contract.name || contract.signedOn) && <p>
+            {[contract.name, contract.signedOn].filter(Boolean).join(" · ")}
+          </p>}
           {onClose && <dl className={styles.metrics}>
             <div><dt>{t("合同金额", "Contract amount")}</dt><dd>{money.format(contract.amountCents / 100)}</dd></div>
             <div><dt>{t("预计人员成本", "Forecast staffing cost")}</dt><dd>{costs && planned.length ? money.format(totalCost / 100) : "—"}{costs && (unrated || incomplete) && <small>{t("已计价部分", "Rated portion")}</small>}</dd></div>
@@ -190,7 +203,7 @@ export function ResourceContracts({ members, names, revision, command, onClose }
               : !planned.length && <p>{t("安排人员工时后即可查看预计利润率。", "Forecast margin appears once staff hours are planned.")}</p>}
           <div className={styles.toolbar}>
             <h3>{t("合同项目", "Contract projects")}{!onClose && ` · ${contract.number}`}</h3>
-            <button type="button" className="button" onClick={() => setEditing("edit")}>{t("编辑合同", "Edit contract")}</button>
+            <button type="button" className="button" onClick={() => { setSignedOn(contract.signedOn ?? ""); setEditing("edit"); }}>{t("编辑合同", "Edit contract")}</button>
           </div>
           <form className={styles.form} key={contract.number} onSubmit={(event) => {
             event.preventDefault();

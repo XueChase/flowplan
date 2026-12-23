@@ -8,6 +8,8 @@ const cents = z.number().int().min(0).max(100_000_000_000);
 const date = z.iso.date();
 export const contractSchema = z.object({
   number: label,
+  name: label.nullish(),
+  signedOn: date.nullish(),
   customer: label,
   amountCents: cents.min(1),
 });

@@ -44,9 +44,14 @@ export async function contractFinance(pageId: string): Promise<ContractFinance> 
 export async function saveResourceContract(pageId: string, input: unknown, edit: boolean) {
   const contract = contractSchema.parse(input);
   if (edit) {
+    const existing = await one<{ value: string }>(
+      "SELECT value FROM resource_contract_entries WHERE page_id=? AND kind='contract' AND entry_key=?",
+      pageId, contract.number,
+    );
+    if (!existing) throw new HttpError(404, "Contract not found.");
     const updated = await run(
       "UPDATE resource_contract_entries SET value=? WHERE page_id=? AND kind='contract' AND entry_key=?",
-      JSON.stringify(contract), pageId, contract.number,
+      JSON.stringify({ ...JSON.parse(existing.value), ...contract }), pageId, contract.number,
     );
     if (!updated.changes) throw new HttpError(404, "Contract not found.");
   } else {

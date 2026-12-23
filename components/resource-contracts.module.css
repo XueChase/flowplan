@@ -189,7 +189,7 @@
   color: var(--danger);
 }
 
-.overview :is(th, td):nth-child(n + 3) {
+.overview :is(th, td):nth-child(n + 5) {
   text-align: end;
 }
 
@@ -199,15 +199,15 @@
   }
 }
 
-.rateForm {
+.datedForm {
   align-items: flex-start;
 }
 
-.rateForm label {
+.datedForm label {
   line-height: 18px;
 }
 
-.body .rateForm > button:global(.button) {
+.body .datedForm > button:global(.button) {
   margin-block-start: 22px;
 }
 

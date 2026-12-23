@@ -55,6 +55,14 @@ test("resource contracts are private and projects appear in the shared resource 
     const contract = { number: "C1", customer: "Customer", amountCents: 2_000_000 };
     await post({ action: "admin.resourceContracts.create", contract });
     await assert.rejects(post({ action: "admin.resourceContracts.create", contract }), /already in use/);
+    await assert.rejects(post({ action: "admin.resourceContracts.update",
+      contract: { ...contract, signedOn: "2027-02-30" },
+    }), { name: "ZodError" });
+    await post({ action: "admin.resourceContracts.update",
+      contract: { ...contract, name: "  Supplier portal agreement  ", signedOn: "2027-01-05" },
+    });
+    const saved = await post({ action: "admin.resourceContracts.update", contract }) as import("../lib/resource-contracts").ContractManagement;
+    assert.deepEqual(saved.contracts[0], { ...contract, name: "Supplier portal agreement", signedOn: "2027-01-05" });
     await post({ action: "admin.resourceContracts.project", project: { name: "Delivery", contractNumber: "C1", number: "prj-001" } });
     await assert.rejects(post({ action: "admin.resourceContracts.project", project: {
       name: "Duplicate code", contractNumber: "C1", number: "PRJ-001",
