@@ -34,7 +34,7 @@ test("holiday and make-up dates control which rate applies to planned hours", ()
     { hours: 8, cents: 140_000, unratedHours: 0 });
 });
 
-test("resource contracts are private and projects appear in the shared resource plan", async () => {
+test("resource contracts inherit plan permissions and projects appear in the shared resource plan", async () => {
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -43,11 +43,13 @@ test("resource contracts are private and projects appear in the shared resource 
   try {
     const { id, run } = await import("../lib/db");
     const { createWorkspace } = await import("../lib/seed");
-    const { bootstrap, command, pageData, resourcePlanData } = await import("../lib/api");
+    const { command, pageData, resourcePlanData } = await import("../lib/api");
     const admin = { id: id(), name: "Admin", email: "admin@example.test", groups: [], isAdmin: true, disabled: 0, created_at: "" };
     await run("INSERT INTO users(id,subject,name,email) VALUES(?,?,?,?)", admin.id, admin.id, admin.name, admin.email);
     const workspaceId = await createWorkspace(admin.id, "Contracts");
-    const spaceId = (await bootstrap(admin, workspaceId)).spaces[0].id;
+    const { id: spaceId } = await command(admin, {
+      action: "space.create", workspaceId, name: "Planning", private: true,
+    }) as { id: string };
     const { id: pageId } = await command(admin, {
       action: "page.create", workspaceId, spaceId, title: "Resource plan", kind: "database", starterTemplate: "resourcePlan",
     }) as { id: string };
@@ -97,9 +99,23 @@ test("resource contracts are private and projects appear in the shared resource 
     assert.equal(details.rows.length, 1);
     const finance = await post({ action: "admin.resourceContracts.read" }) as import("../lib/resource-contracts").ContractManagement;
     assert.equal(finance.costs?.find(([name]) => name === "Delivery")?.[1].people[0][1].cents, 24_690);
-    const member = { ...admin, isAdmin: false };
-    await assert.rejects(command(member, { action: "admin.resourceContracts.read", pageId }), { status: 403 });
+    const member = { ...admin, id: id(), name: "Planner", email: "planner@example.test", isAdmin: false };
+    await run("INSERT INTO users(id,subject,name,email) VALUES(?,?,?,?)", member.id, member.id, member.name, member.email);
+    await run("INSERT INTO members(workspace_id,user_id,role) VALUES(?,?,'editor')", workspaceId, member.id);
+    const asMember = (action: string, input = {}) => command(member, { action, pageId, ...input });
+    await assert.rejects(asMember("resourcePlan.contracts.read"), { status: 403 });
+    await run("INSERT INTO grants(resource_id,user_id,role,resource_kind,workspace_id) VALUES(?,?,'editor','space',?)", spaceId, member.id, workspaceId);
     const page = await pageData(member, pageId);
+    assert.match(JSON.stringify(page), /"canManageContracts":true/);
+    assert.deepEqual(await asMember("resourcePlan.contracts.read"), finance);
+    await asMember("resourcePlan.contracts.create", { contract: { ...contract, number: "C-EDITOR" } });
+    await asMember("resourcePlan.contracts.rate", { rate: { personId: member.id, effectiveOn: "2027-01-01", centsPerMonth: 217_500 } });
+    await asMember("resourcePlan.contracts.delete", { contract: { number: "C-EDITOR" } });
+    await run("UPDATE grants SET role='viewer' WHERE resource_id=? AND user_id=?", spaceId, member.id);
+    assert.match(JSON.stringify(await pageData(member, pageId)), /"canManageContracts":false/);
+    assert.deepEqual(await asMember("resourcePlan.contracts.read"), await post({ action: "admin.resourceContracts.read" }));
+    await assert.rejects(asMember("resourcePlan.contracts.create", { contract: { ...contract, number: "C-VIEWER" } }), { status: 403 });
+    await assert.rejects(asMember("admin.resourceContracts.rate", { rate: { personId: member.id, effectiveOn: "2027-01-01", centsPerMonth: 1 } }), { status: 403 });
     assert.match(JSON.stringify(page), /"contractProjectNames":\["Delivery","Legacy"\]/);
     assert.doesNotMatch(JSON.stringify(page), /12345|PRJ-001|PRJ-002|"amountCents"|"contractNumber"/);
     const { personId: outsider } = await post({ action: "resourcePlan.person.add",

@@ -12,11 +12,12 @@ import styles from "./resource-contracts.module.css";
 
 export type ContractCommand = (command: Record<string, unknown>) => Promise<ContractManagement>;
 
-export function ResourceContracts({ members, names, revision, command, onClose }: {
+export function ResourceContracts({ members, names, revision, command, editable, onClose }: {
   members: Pick<User, "id" | "name">[];
   names: string[];
   revision?: string;
   command: ContractCommand;
+  editable: boolean;
   onClose?: () => void;
 }) {
   const locale = useLocale();
@@ -36,7 +37,7 @@ export function ResourceContracts({ members, names, revision, command, onClose }
   const [showRates, setShowRates] = useState(false);
   const [effectiveOn, setEffectiveOn] = useState("");
   const listId = useId();
-  const loadContracts = useEffectEvent(() => command({ action: "admin.resourceContracts.read" }));
+  const loadContracts = useEffectEvent(() => command({ action: "resourcePlan.contracts.read" }));
   useEffect(() => {
     let active = true;
     void loadContracts().then(
@@ -75,7 +76,7 @@ export function ResourceContracts({ members, names, revision, command, onClose }
   }
 
   async function save(input: Record<string, unknown>, done?: () => void) {
-    if (busy) return;
+    if (!editable || busy) return;
     setBusy(true);
     setError("");
     try {
@@ -91,7 +92,7 @@ export function ResourceContracts({ members, names, revision, command, onClose }
   function submitContract(form: FormData, previous?: ResourceContract) {
     const number = String(form.get("number")).trim();
     void save({
-      action: previous ? "admin.resourceContracts.update" : "admin.resourceContracts.create",
+      action: previous ? "resourcePlan.contracts.update" : "resourcePlan.contracts.create",
       previousNumber: previous?.number,
       contract: { number, name: String(form.get("name") ?? "").trim() || null, signedOn: signedOn || null,
         customer: form.get("customer"), amountCents: Math.round(Number(form.get("amount")) * 100) },
@@ -108,7 +109,7 @@ export function ResourceContracts({ members, names, revision, command, onClose }
               <h3>{t("合同汇总", "Contract overview")}</h3>
               <p>{data.contracts.length > 0
                 ? t("按合同全周期汇总，包含跨年排期。", "Totals include planned hours across all years.")
-                : t("创建合同后即可添加项目。", "Create a contract to start adding projects.")}</p>
+                : editable ? t("创建合同后即可添加项目。", "Create a contract to start adding projects.") : t("暂无合同。", "No contracts yet.")}</p>
             </div>}
             {onClose && contract && <Select aria-label={t("选择合同", "Select contract")} value={contract.number}
               onChange={(event) => chooseContract(event.target.value)}>
@@ -116,7 +117,7 @@ export function ResourceContracts({ members, names, revision, command, onClose }
             </Select>}
             <div className={styles.actions}>
               <button type="button" className="button" aria-expanded={showRates} onClick={() => { setEffectiveOn(""); setShowRates(!showRates); }}>{t("人员单价", "Personnel rates")}</button>
-              <button type="button" className="button primary" onClick={() => { setSignedOn(""); setEditing("new"); }}>{t("新建合同", "New contract")}</button>
+              {editable && <button type="button" className="button primary" onClick={() => { setSignedOn(""); setEditing("new"); }}>{t("新建合同", "New contract")}</button>}
             </div>
           </div>
           {!onClose && data.contracts.length > 0 &&
@@ -155,11 +156,11 @@ export function ResourceContracts({ members, names, revision, command, onClose }
         </div>
         {showRates && <section className={styles.panel} aria-label={t("人员单价", "Personnel rates")}>
           <p>{t("按月录入单价，日单价 = 月单价 ÷ 21.75。从生效日期起计入成本。", "Enter a monthly rate. The daily rate is the monthly rate divided by 21.75, effective from the chosen date.")}</p>
-          <form className={`${styles.form} ${styles.datedForm}`} onSubmit={(event) => {
+          {editable && <form className={`${styles.form} ${styles.datedForm}`} onSubmit={(event) => {
             event.preventDefault();
             if (!effectiveOn) return;
             const form = new FormData(event.currentTarget);
-            void save({ action: "admin.resourceContracts.rate", rate: {
+            void save({ action: "resourcePlan.contracts.rate", rate: {
               personId: form.get("person"), effectiveOn, centsPerMonth: Math.round(Number(form.get("rate")) * 100),
             } });
           }}>
@@ -171,7 +172,7 @@ export function ResourceContracts({ members, names, revision, command, onClose }
               value={effectiveOn} onChange={setEffectiveOn} commit="change" allowTime={false} now={false} /></label>
             <label>{t("月单价（元）", "Monthly rate (CNY)")}<input type="number" name="rate" min="0" max="1000000000" step="0.01" required /></label>
             <button className="button primary" disabled={busy || !effectiveOn}>{t("保存单价", "Save rate")}</button>
-          </form>
+          </form>}
           {data.rates.length > 0 && <ul className={styles.rates}>
             {[...data.rates].sort((a, b) => b.effectiveOn.localeCompare(a.effectiveOn)).map((rate) =>
               <li key={JSON.stringify([rate.personId, rate.effectiveOn])}>
@@ -179,7 +180,7 @@ export function ResourceContracts({ members, names, revision, command, onClose }
               </li>)}
           </ul>}
         </section>}
-        {editing && <form key={editing === "edit" ? contract?.number : "new"} className={`${styles.form} ${styles.datedForm}`} onSubmit={(event) => {
+        {editable && editing && <form key={editing === "edit" ? contract?.number : "new"} className={`${styles.form} ${styles.datedForm}`} onSubmit={(event) => {
           event.preventDefault();
           submitContract(new FormData(event.currentTarget), editing === "edit" ? contract : undefined);
         }}>
@@ -211,19 +212,19 @@ export function ResourceContracts({ members, names, revision, command, onClose }
               : !planned.length && <p>{t("安排人员工时后即可查看预计利润率。", "Forecast margin appears once staff hours are planned.")}</p>}
           <div className={styles.toolbar}>
             <h3>{t("合同项目", "Contract projects")}{!onClose && ` · ${contract.number}`}</h3>
-            <button type="button" className="button" onClick={() => { setSignedOn(contract.signedOn ?? ""); setEditing("edit"); }}>{t("编辑合同", "Edit contract")}</button>
-            <button type="button" className="button danger" disabled={busy || projectCosts.length > 0}
+            {editable && <button type="button" className="button" onClick={() => { setSignedOn(contract.signedOn ?? ""); setEditing("edit"); }}>{t("编辑合同", "Edit contract")}</button>}
+            {editable && <button type="button" className="button danger" disabled={busy || projectCosts.length > 0}
               title={projectCosts.length ? t("请先删除合同下的项目", "Delete the contract's projects first") : undefined}
               onClick={async () => {
                 if (await confirmDanger(t("删除这份合同？", "Delete this contract?"), t("删除", "Delete"), { dismiss: t("取消", "Cancel") }))
-                  void save({ action: "admin.resourceContracts.delete", contract: { number: contract.number } }, () => chooseContract(""));
-              }}>{t("删除合同", "Delete contract")}</button>
+                  void save({ action: "resourcePlan.contracts.delete", contract: { number: contract.number } }, () => chooseContract(""));
+              }}>{t("删除合同", "Delete contract")}</button>}
           </div>
-          <form className={styles.form} key={contract.number} onSubmit={(event) => {
+          {editable && <form className={styles.form} key={contract.number} onSubmit={(event) => {
             event.preventDefault();
             const form = event.currentTarget;
             const fields = new FormData(form);
-            void save({ action: "admin.resourceContracts.project", project: {
+            void save({ action: "resourcePlan.contracts.project", project: {
               contractNumber: contract.number, name: fields.get("project"), number: fields.get("projectNumber"), tentative: !!preset,
             } }, () => chooseContract(contract.number));
           }}>
@@ -253,7 +254,7 @@ export function ResourceContracts({ members, names, revision, command, onClose }
               placeholder={t("输入新名称或选择现有项目", "Enter a name or choose an existing project")} /></label>
             <datalist id={listId}>{unlinked.map((name) => <option key={name} value={name} />)}</datalist>
             <button className="button primary" disabled={busy}>{t("添加项目", "Add project")}</button>
-          </form>
+          </form>}
           {projectCosts.map(({ project, people }) => <details key={project.id} className={styles.project}>
             <summary><strong>{project.name}</strong> <small className={styles.projectCode} title={project.number}>
               {project.automaticNumber ? `${project.number.slice(0, 12)}…` : project.number}
@@ -261,13 +262,13 @@ export function ResourceContracts({ members, names, revision, command, onClose }
               ? money.format(people.reduce((sum, [, cost]) => sum + cost.cents, 0) / 100)
               : t("暂无排期成本", "No planned cost")}</span></summary>
             <p className={styles.projectNumber}>{t("项目编号", "Project number")} <strong>{project.number}</strong></p>
-            <form className={styles.form} key={JSON.stringify([project.id, project.name, project.number, project.tentative])} onSubmit={(event) => {
+            {editable && <form className={styles.form} key={JSON.stringify([project.id, project.name, project.number, project.tentative])} onSubmit={(event) => {
               event.preventDefault();
               const fields = new FormData(event.currentTarget);
               const number = String(fields.get("number") ?? "").trim();
               void save({
                 action: project.tentative && (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "confirm"
-                  ? "admin.resourceContracts.confirmProject" : "admin.resourceContracts.updateProject",
+                  ? "resourcePlan.contracts.confirmProject" : "resourcePlan.contracts.updateProject",
                 project: { projectId: project.id, name: fields.get("name"), number: number || undefined },
               });
             }}>
@@ -278,9 +279,9 @@ export function ResourceContracts({ members, names, revision, command, onClose }
               {project.tentative && <button className="button primary" disabled={busy} type="submit" value="confirm">{t("确认项目", "Confirm project")}</button>}
               <button className="button danger" type="button" disabled={busy} onClick={async () => {
                 if (await confirmDanger(t("删除这个项目？已有排期的项目需先处理排期。", "Delete this project? Move or remove its allocations first."), t("删除", "Delete"), { dismiss: t("取消", "Cancel") }))
-                  void save({ action: "admin.resourceContracts.deleteProject", project: { projectId: project.id } });
+                  void save({ action: "resourcePlan.contracts.deleteProject", project: { projectId: project.id } });
               }}>{t("删除项目", "Delete project")}</button>
-            </form>
+            </form>}
             {people.length > 0 && <dl className={styles.people}>
               {people.map(([id, cost]) => <div key={id}>
                 <dt>{memberNames.get(id) ?? t("已离开成员", "Former member")}</dt>

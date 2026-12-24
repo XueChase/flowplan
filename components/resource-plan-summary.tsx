@@ -41,12 +41,13 @@ function inspectProjectMix(point: ProjectMonth | undefined, targets: NonNullable
   return { roles, status, unassigned };
 }
 
-export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractProjectNames, onContractCommand, overview, revision, loadMonth, onError, loading, year, onYear, members, settings, paged, onSave, onManagePerson, onDeparture, onManageProject, onAllocate, onCopyMonth, onTimeline }: {
+export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractProjectNames, onContractCommand, canManageContracts, overview, revision, loadMonth, onError, loading, year, onYear, members, settings, paged, onSave, onManagePerson, onDeparture, onManageProject, onAllocate, onCopyMonth, onTimeline }: {
   rows: Row[];
   allRows: Row[];
   holidayCalendars?: HolidayCalendarYear[];
   contractProjectNames?: string[];
   onContractCommand?: ContractCommand;
+  canManageContracts: boolean;
   overview?: ResourcePlanOverview;
   revision?: string;
   onError: (message: string) => void;
@@ -362,7 +363,7 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
           </div>
         )}
         <div className="resource-plan-controls">
-          {onContractCommand && perspective !== "contracts" && <button className="button" type="button" onClick={() => setContractsOpen(true)}>
+          {canManageContracts && onContractCommand && perspective !== "contracts" && <button className="button" type="button" onClick={() => setContractsOpen(true)}>
             {t("合同管理", "Contracts")}
           </button>}
           {onSave && perspective === "projects" && <button className="button" type="button" onClick={() => setProjectDraft("")}>
@@ -380,7 +381,7 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
       </div>
       {contractsOpen && onContractCommand && <ResourceContracts members={members}
         names={projectNames} revision={revision}
-        command={onContractCommand} onClose={() => setContractsOpen(false)} />}
+        editable={canManageContracts} command={onContractCommand} onClose={() => setContractsOpen(false)} />}
       {projectDraft !== null && onSave && <form className="resource-project-create" onSubmit={async (event) => {
         event.preventDefault();
         const name = projectDraft.trim();
@@ -402,7 +403,7 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
         <button className="button" type="button" disabled={projectSaving} onClick={() => setProjectDraft(null)}>{t("取消", "Cancel")}</button>
       </form>}
       {perspective === "contracts" && onContractCommand ? <ResourceContracts members={members}
-        names={projectNames} revision={revision} command={onContractCommand} /> : <>
+        names={projectNames} revision={revision} editable={canManageContracts} command={onContractCommand} /> : <>
       {perspective === "projects" && onAllocate && <p aria-live="polite">
         {selectedPerson
           ? t(`已选 ${personName(selectedPerson)}，点项目、销售或管理对应的月份填工时。`, `Select a project month for ${personName(selectedPerson)}.`)

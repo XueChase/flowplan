@@ -5230,7 +5230,8 @@ function DatabaseViewBody({
           allRows={data.rows}
           holidayCalendars={data.holidayCalendars}
           contractProjectNames={data.contractProjectNames}
-          onContractCommand={data.canManageContracts && editable ? manageContracts : undefined}
+          onContractCommand={manageContracts}
+          canManageContracts={!!data.canManageContracts && editable}
           overview={activeOverview}
           revision={resourceRevision}
           loadMonth={loadPlanMonth}

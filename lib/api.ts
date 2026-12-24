@@ -970,7 +970,7 @@ async function pageContent(user: Identity, pid: string, options: { presence?: bo
         } : {}),
         holidayCalendars: await savedHolidayCalendars(),
         contractProjectNames: (await contractProjects(pid)).map(({ name }) => name),
-        canManageContracts: user.isAdmin && !user.demo && !user.apiScope && (role === "owner" || role === "editor"),
+        canManageContracts: role === "owner" || role === "editor",
       } : {}),
       database: { ...data, fields },
       // Visible properties this person may not change.
@@ -1267,7 +1267,8 @@ async function runCommand(
   deferred?: (() => unknown)[],
 ): Promise<unknown> {
   const base = z.object({ action: str }).passthrough().parse(input);
-  const action = base.action;
+  // Older clients use the former admin action names for plan contracts.
+  const action = base.action.replace(/^admin\.resourceContracts\./, "resourcePlan.contracts.");
   const b = base as Record<string, unknown>;
   // Read tokens only read; tokens never administer the instance.
   if (user.apiScope === "read")
@@ -4169,24 +4170,24 @@ async function runCommand(
       case "row.trash.restore":
         result = await restoreTrashedRow(user, b, assertResourceRow);
         break;
-      case "admin.resourceContracts.read":
-      case "admin.resourceContracts.create":
-      case "admin.resourceContracts.update":
-      case "admin.resourceContracts.project":
-      case "admin.resourceContracts.delete":
-      case "admin.resourceContracts.deleteProject":
-      case "admin.resourceContracts.updateProject":
-      case "admin.resourceContracts.confirmProject":
-      case "admin.resourceContracts.projectNumber":
-      case "admin.resourceContracts.rate": {
-        requireAdmin(user);
-        const p = await write();
+      case "resourcePlan.contracts.read":
+      case "resourcePlan.contracts.create":
+      case "resourcePlan.contracts.update":
+      case "resourcePlan.contracts.project":
+      case "resourcePlan.contracts.delete":
+      case "resourcePlan.contracts.deleteProject":
+      case "resourcePlan.contracts.updateProject":
+      case "resourcePlan.contracts.confirmProject":
+      case "resourcePlan.contracts.projectNumber":
+      case "resourcePlan.contracts.rate": {
+        const p = action === "resourcePlan.contracts.read" ? await requirePage(user, pid()) : await write();
+        await requireUnlocked(user, p);
         if (!isResourcePlan(await database(p.id))) throw new HttpError(400, "A resource plan is required.");
-        if (action === "admin.resourceContracts.create" || action === "admin.resourceContracts.update")
+        if (action === "resourcePlan.contracts.create" || action === "resourcePlan.contracts.update")
           await saveResourceContract(p.id, b.contract, action.endsWith(".update"), b.previousNumber);
-        if (action === "admin.resourceContracts.project") await linkContractProject(p.id, b.project);
-        if (action === "admin.resourceContracts.delete") await removeResourceContract(p.id, b.contract);
-        if (action === "admin.resourceContracts.deleteProject") await removeContractProject(p.id, b.project, async (name) => {
+        if (action === "resourcePlan.contracts.project") await linkContractProject(p.id, b.project);
+        if (action === "resourcePlan.contracts.delete") await removeResourceContract(p.id, b.contract);
+        if (action === "resourcePlan.contracts.deleteProject") await removeContractProject(p.id, b.project, async (name) => {
           await requireUnusedResourceProject(p.id, name);
           const settings = (await databaseSettings(p.id)).resourcePlan;
           if (settings) {
@@ -4197,10 +4198,10 @@ async function runCommand(
             });
           }
         });
-        if (action === "admin.resourceContracts.confirmProject" || action === "admin.resourceContracts.updateProject")
+        if (action === "resourcePlan.contracts.confirmProject" || action === "resourcePlan.contracts.updateProject")
           await updateContractProject(p.id, b.project, (from, to) => renameResourceProject(p, from, to), action.endsWith(".confirmProject"));
-        if (action === "admin.resourceContracts.projectNumber") await assignProjectNumber(p.id, b.project);
-        if (action === "admin.resourceContracts.rate") await saveResourceRate(p.id, p.workspace_id, b.rate);
+        if (action === "resourcePlan.contracts.projectNumber") await assignProjectNumber(p.id, b.project);
+        if (action === "resourcePlan.contracts.rate") await saveResourceRate(p.id, p.workspace_id, b.rate);
         const finance = await contractFinance(p.id);
         const projects = await numberedContractProjects(p.id);
         const plan = await database(p.id);
@@ -5921,7 +5922,7 @@ async function runCommand(
         "space.access",
         // Only reads what a template would bring (#653).
         "template.properties",
-        "admin.resourceContracts.read",
+        "resourcePlan.contracts.read",
         // Only reads what moving pages into a database would change (#926).
         "pages.toRecordsPlan",
         // Written once per import (lib/settings-file.ts); a dry run changes nothing.
