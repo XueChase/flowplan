@@ -246,7 +246,7 @@ import {
 import { NOTIFICATION_FIELDS, NOTIFICATION_FIELD_VALUES, notificationFields } from "./notification-fields";
 import { inboxNotifications, notificationBulk, unreadNotifications } from "./notification-inbox";
 import { appRows, presentRows, rowsCursor, slimRow } from "./row-delta";
-import { annualResourcePlan, exceedsResourceDeparture, resourceScheduleChanged, monthlyAllocations, monthlyAllocationKey, resourcePersonMonth, initialResourcePlanYear, isInternalResourceActivity, isResourcePlan, packAnnualResourcePlan, planPersonId, resourcePlanRowsForYear, resourceRoles, type ResourcePlanOverview } from "./resource-plan";
+import { annualResourcePlan, exceedsResourceDeparture, resourceScheduleChanged, monthlyAllocations, monthlyAllocationKey, resourcePersonMonth, resourcePlanMonth, resourceAllocationDays, initialResourcePlanYear, isInternalResourceActivity, isResourcePlan, packAnnualResourcePlan, planPersonId, resourcePlanRowsForYear, resourceRoles, type ResourcePlanOverview, type ResourceMonthCopyResult } from "./resource-plan";
 import { estimateProjectCosts } from "./resource-contracts";
 import { queryRows } from "./database";
 import { assignProjectNumber, updateContractProject, removeContractProject, removeResourceContract, contractFinance, contractProjects, linkContractProject, numberedContractProjects, saveResourceContract, saveResourceRate } from "./resource-contract-store";
@@ -4247,6 +4247,62 @@ async function runCommand(
           result = await command(user, { action: "row.create", pageId: p.id, templateId: null, filterCells: b.filterCells, resourcePlanMonthly: true,
             cells: { title: project, person, [startField]: interval.start, end: interval.end, hours } }, true, undefined, afterCommit);
         }
+        break;
+      }
+      case "resourcePlan.copyMonth": {
+        const p = await write();
+        await lockResourceRows(p.id);
+        const plan = await database(p.id);
+        if (!isResourcePlan(plan)) throw new HttpError(400, "A resource plan is required.");
+        const monthNumber = z.number().int().min(0).max(11);
+        const { project, year, source, targets } = z.object({
+          project: z.string().trim().min(1).max(200), year: z.number().int().min(1).max(9998),
+          source: monthNumber, targets: z.array(monthNumber).min(1).max(11),
+        }).parse(b.copy);
+        if (targets.includes(source)) throw new HttpError(400, "Choose months other than the source month.");
+        const startField = plan.fields.some((field) => field.id === "start") ? "start" : "week";
+        if (!plan.fields.some((field) => field.id === "end" && field.type === "date"))
+          throw new HttpError(400, "An end date field is required for monthly allocations.");
+        await assertFieldsWritable(user, p, plan.fields, ["title", "person", "hours", startField, "end"]);
+
+        const records = (await rows(p.id)).filter(({ cells }) => typeof cells.title === "string" && cells.title.trim() === project);
+        const calendars = await savedHolidayCalendars();
+        const annual = annualResourcePlan(await visibleRows(user, p, records), year, undefined, calendars);
+        const sourceHours = annual.projects.get(project)?.[source]?.personHours;
+        const sourceCapacity = annual.capacity[source];
+        if (!sourceHours?.size || !sourceCapacity) throw new HttpError(409, "The source month has no copyable allocations.");
+
+        const settings = plan.settings?.resourcePlan ?? {};
+        const accountIds = new Set((await all<{ user_id: string }>("SELECT user_id FROM members WHERE workspace_id=?", p.workspace_id))
+          .map(({ user_id }) => user_id));
+        const people = [...sourceHours];
+        const activePeople = people.every(([id]) => !settings.excludedMembers?.includes(id) &&
+          !settings.extraPeople?.[id]?.archived && (settings.extraPeople?.[id] || accountIds.has(id)));
+        const dates = resourceAllocationDays(calendars);
+        const intervals = records.map(({ cells }) => dates(cells));
+        const copied: ResourceMonthCopyResult = { copied: [], occupied: [], unavailable: [] };
+        for (const month of [...new Set(targets)].sort((a, b) => a - b)) {
+          const { start, end } = resourcePlanMonth(year, month);
+          if (intervals.some((interval) => interval && interval.start <= end && interval.end >= start)) {
+            copied.occupied.push(month);
+            continue;
+          }
+          if (!activePeople || !annual.capacity[month] || people.some(([id]) => {
+            const lastDay = settings.departures?.[id]?.lastDay;
+            return lastDay && lastDay < end;
+          })) {
+            copied.unavailable.push(month);
+            continue;
+          }
+          for (const [person, hours] of people) {
+            const scaled = Math.max(.01, Math.round(hours * annual.capacity[month] / sourceCapacity * 100) / 100);
+            await command(user, { action: "row.create", pageId: p.id, templateId: null, resourcePlanMonthly: true,
+              filterCells: b.filterCells, cells: { title: project, person, [startField]: start, end, hours: scaled },
+            }, true, undefined, afterCommit);
+          }
+          copied.copied.push(month);
+        }
+        result = copied;
         break;
       }
       case "resourcePlan.person.departure": {

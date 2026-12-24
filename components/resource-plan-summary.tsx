@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ArrowCounterClockwise, CaretLeft, CaretRight, CheckCircle, CalendarBlank, PencilSimple, Plus, UserMinus, Warning, WarningCircle } from "@phosphor-icons/react";
-import { allocationUnitHours, annualResourcePlan, internalResourceActivities, internalResourceNames, isInternalResourceActivity, personResourceMonths, teamResourceMonths, resourcePersonCapacity, resourcePersonMonth, defaultResourceMix, standardMonthHours, hoursPerWorkday, type ResourceAllocationUnit, monthlyAllocationKey, monthlyAllocations, resourcePlanMonth, resourceRoles, unpackAnnualResourcePlan, type ResourcePlanOverview, type ProjectMonth, type ResourceMonthAllocation, type ResourcePlanSettings, type ResourceRole } from "@/lib/resource-plan";
+import { allocationUnitHours, annualResourcePlan, internalResourceActivities, internalResourceNames, isInternalResourceActivity, personResourceMonths, teamResourceMonths, resourcePersonCapacity, resourcePersonMonth, defaultResourceMix, standardMonthHours, hoursPerWorkday, type ResourceAllocationUnit, monthlyAllocationKey, monthlyAllocations, resourcePlanMonth, resourceRoles, unpackAnnualResourcePlan, type ResourcePlanOverview, type ProjectMonth, type ResourceMonthAllocation, type ResourceMonthCopy, type ResourceMonthCopyResult, type ResourcePlanSettings, type ResourceRole } from "@/lib/resource-plan";
 import type { HolidayCalendarYear } from "@/lib/holiday-calendar-schema";
 import type { Row, User } from "@/lib/types";
 import { Modal } from "./ui";
@@ -41,7 +41,7 @@ function inspectProjectMix(point: ProjectMonth | undefined, targets: NonNullable
   return { roles, status, unassigned };
 }
 
-export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractProjectNames, onContractCommand, overview, revision, loadMonth, onError, loading, year, onYear, members, settings, paged, onSave, onManagePerson, onDeparture, onManageProject, onAllocate, onTimeline }: {
+export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractProjectNames, onContractCommand, overview, revision, loadMonth, onError, loading, year, onYear, members, settings, paged, onSave, onManagePerson, onDeparture, onManageProject, onAllocate, onCopyMonth, onTimeline }: {
   rows: Row[];
   allRows: Row[];
   holidayCalendars?: HolidayCalendarYear[];
@@ -65,6 +65,7 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
   onManageProject?: (operation: "update" | "delete", project: { current: string; name?: string }) => Promise<boolean>;
   onSave?: (settings: ResourcePlanSettings) => Promise<boolean>;
   onAllocate?: (allocation: ResourceMonthAllocation) => Promise<boolean>;
+  onCopyMonth?: (copy: ResourceMonthCopy) => Promise<ResourceMonthCopyResult | null>;
   onTimeline?: () => Promise<unknown> | void;
 }) {
   const tr = useT();
@@ -86,6 +87,8 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
   const [detail, setDetail] = useState<{ project: string; month: number; year: number } | null>(null);
   const [personDetail, setPersonDetail] = useState<{ id: string; year: number; month: number | null } | null>(null);
   const [monthRows, setMonthRows] = useState<Row[]>([]);
+  const [copyTargets, setCopyTargets] = useState<number[] | null>(null);
+  const [copyResult, setCopyResult] = useState<ResourceMonthCopyResult | null>(null);
   const [openingMonth, setOpeningMonth] = useState(false);
   const [unit, setUnit] = useState<ResourceAllocationUnit>("hour");
   const [mixDraft, setMixDraft] = useState<{ project: string; values: typeof defaultResourceMix } | null>(null);
@@ -209,6 +212,8 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
       const loaded = loadMonth ? await loadMonth(project, month) : allRows;
       if (loadMonth) setMonthRows(loaded);
       setPersonDetail(null);
+      setCopyTargets(null);
+      setCopyResult(null);
       setDetail(target);
       if (person) {
         const stored = monthlyAllocations(loaded, year, departures).get(monthlyAllocationKey(project, person, monthlyStarts[month]));
@@ -562,6 +567,51 @@ export function ResourcePlanSummary({ rows, allRows, holidayCalendars, contractP
           <span>{detailPoint.people.size} {t("人", "people")} · {fmt(detailPoint.hours)} h</span>
           {!internalDetail && detailMix.unassigned && <span>{t("有人员未设置岗位", "Some people have no role")}</span>}
         </p> : <p className="resource-project-detail-summary">{statusLabel.empty}</p>}
+        {onCopyMonth && !entry && !!detailPoint?.hours && <>
+          {copyTargets === null ? <button type="button" className="button" onClick={() => {
+            setCopyResult(null);
+            setCopyTargets([]);
+          }}>{t("复制排期", "Copy allocations")}</button> : <form className="resource-month-copy" onSubmit={async (event) => {
+            event.preventDefault();
+            if (allocationSaving || !copyTargets.length) return;
+            setAllocationSaving(true);
+            try {
+              const copied = await onCopyMonth({ project: openDetail.project, year: openDetail.year, source: openDetail.month, targets: copyTargets });
+              if (copied) {
+                setCopyResult(copied);
+                setCopyTargets(null);
+              }
+            } finally {
+              setAllocationSaving(false);
+            }
+          }}>
+            <fieldset disabled={allocationSaving}>
+              <legend>{t("选择目标月份", "Choose target months")}</legend>
+              <div className="resource-month-copy-options">
+                {monthNames.map((label, month) => <label key={month}>
+                  <input type="checkbox" disabled={month === openDetail.month} checked={copyTargets.includes(month)} onChange={(event) =>
+                    setCopyTargets(event.target.checked ? [...copyTargets, month] : copyTargets.filter((item) => item !== month))} />
+                  {label}
+                </label>)}
+              </div>
+              <p>{t("按目标月工作日折算，保留每人投入比例。已有排期的月份会跳过。",
+                "Each person's allocation is scaled to the target month's working days. Months with existing allocations are skipped.")}</p>
+              <div className="resource-month-copy-actions">
+                {openDetail.month < 11 && <button type="button" className="button" onClick={() =>
+                  setCopyTargets(monthNames.flatMap((_, month) => month > openDetail.month ? [month] : []))}>
+                  {t("选择后续月份", "Select remaining months")}
+                </button>}
+                <button type="submit" className="button primary" disabled={!copyTargets.length}>{t("确认复制", "Confirm copy")}</button>
+                <button type="button" className="button" onClick={() => setCopyTargets(null)}>{t("取消", "Cancel")}</button>
+              </div>
+            </fieldset>
+          </form>}
+          {copyResult && <div role="status" className="resource-month-copy-result">
+            {!!copyResult.copied.length && <div>{t("已复制", "Copied")} · {copyResult.copied.map((month) => monthNames[month]).join("、")}</div>}
+            {!!copyResult.occupied.length && <div>{t("已有排期，已跳过", "Skipped existing allocations")} · {copyResult.occupied.map((month) => monthNames[month]).join("、")}</div>}
+            {!!copyResult.unavailable.length && <div>{t("人员或工作日不可用，已跳过", "Skipped unavailable staff or working days")} · {copyResult.unavailable.map((month) => monthNames[month]).join("、")}</div>}
+          </div>}
+        </>}
         {entry && onAllocate && <form className="resource-project-create" onSubmit={async (event) => {
           event.preventDefault();
           const value = Math.round(entryHours * 100) / 100;

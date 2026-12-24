@@ -48465,3 +48465,42 @@ form.resource-project-create > .button {
   order: 1;
   color: var(--muted);
 }
+
+.resource-month-copy,
+.resource-month-copy-result {
+  margin-block: .65rem;
+}
+.resource-month-copy fieldset {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: .65rem .8rem;
+}
+.resource-month-copy-options {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: .4rem;
+}
+.resource-month-copy-options label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: .3rem;
+  margin: 0;
+}
+.resource-month-copy :is(p, legend),
+.resource-month-copy-result {
+  color: var(--muted);
+  font-size: .85rem;
+}
+.resource-month-copy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+}
+
+@media (max-width: 600px) {
+  .resource-month-copy-options {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

@@ -105,6 +105,9 @@ export function resourcePersonMonth(year: number, month: number, lastDay?: strin
   return { start, end: lastDay && lastDay < end ? lastDay : end };
 }
 
+export type ResourceMonthCopy = { project: string; year: number; source: number; targets: number[] };
+export type ResourceMonthCopyResult = { copied: number[]; occupied: number[]; unavailable: number[] };
+
 export type ResourceMonthAllocation = { project: string; person: string; year: number; month: number; hours: number };
 
 export function monthlyAllocationKey(project: string, person: string, start: string) {

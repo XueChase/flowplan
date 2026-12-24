@@ -29,7 +29,7 @@ import { parentField, treeOrder } from "@/lib/subtasks";
 import { LOCALE_TAG } from "@/lib/locale-tag";
 import { useLocale, useT } from "./i18n";
 import { expandRow } from "./page-rows";
-import { type ResourcePlanOverview, initialResourcePlanYear, isResourcePlan, resourcePlanMonth, resourcePlanRowsForYear, resourcePlanTimeline } from "@/lib/resource-plan";
+import { type ResourceMonthCopyResult, type ResourcePlanOverview, initialResourcePlanYear, isResourcePlan, resourcePlanMonth, resourcePlanRowsForYear, resourcePlanTimeline } from "@/lib/resource-plan";
 import { ResourcePlanSummary } from "./resource-plan-summary";
 import { confirmAsk, confirmDanger } from "./confirm-dialog";
 import { Select } from "./select";
@@ -5247,6 +5247,13 @@ function DatabaseViewBody({
             { personId: string; resourcePlan: import("@/lib/resource-plan").ResourcePlanSettings; affectedRows: number } | null : undefined}
           onManageProject={editable ? async (operation, project) => !!(await act({ action: `resourcePlan.project.${operation}`, project })) : undefined}
           onSave={editable ? async (resourcePlan) => !!(await act({ action: "database.settings", settings: { resourcePlan } })) : undefined}
+          onCopyMonth={editable && fields.some((field) => field.id === "end" && field.type === "date") &&
+            ["title", "person", "hours", "start", "week", "end"].every((id) => !data.readOnlyFields?.includes(id))
+            ? async (copy) => await act({
+              action: "resourcePlan.copyMonth", copy,
+              filterCells: cellsFromFilters(fields, resolveMe(view, fields, userId), data.readOnlyFields),
+            }) as ResourceMonthCopyResult | null
+            : undefined}
           onAllocate={editable && fields.some((field) => field.id === "end" && field.type === "date") &&
             ["title", "person", "hours", "start", "week", "end"].every((id) => !data.readOnlyFields?.includes(id))
             ? async (allocation) => !!(await act({
